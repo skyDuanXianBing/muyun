@@ -1,0 +1,67 @@
+/* 左栏的增删改查：标题按钮、多选、提示条、筛选、空状态，以及新建用的表单 */
+#sideHead { padding-right: 10px; }
+.sec-acts { display: flex; }
+.sec-acts .icon-btn { color: var(--text-2); }
+
+/* 分组行右边有两个按钮，名字和数量让开 */
+.tag-row:is(:hover, .menu, :has(:focus-visible)) > .row { padding-right: 64px; background: var(--bg-hover); }
+.tag-row.dragging { opacity: .45; }
+
+/* 多选 */
+.picked > .row, .proj.picked:hover > .row { background: var(--pick-bg); color: var(--text-1); }
+.pick-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: 40px; margin: 0 var(--sp-2) var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--bg-raised); }
+.pick-bar[hidden] { display: none; }
+.pick-bar > [role=status] { flex: 1; font-weight: var(--fw-medium); }
+.pick-bar .link { white-space: nowrap; }
+.pick-bar .icon-btn { margin-left: calc(-1 * var(--sp-1)); }
+
+/* 提示条：撤销、克隆进度 */
+.side-notes { flex: none; max-height: 40%; overflow-y: auto; padding: 0 var(--sp-2); }
+.side-note { margin-bottom: var(--sp-2); padding: 6px 6px 8px var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--bg-raised); }
+.side-note .say { display: flex; align-items: flex-start; gap: var(--sp-1); min-height: 24px; }
+.side-note .say > span { flex: 1; min-width: 0; padding-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.side-note .say .icon-btn { width: 24px; height: 24px; }
+.side-note .say .ic { width: 12px; height: 12px; }
+.side-note.bad .say > span { color: var(--fail); }
+.side-note .do { display: flex; gap: var(--sp-4); }
+.bar-line { height: 3px; margin: 4px 6px 6px 0; border-radius: 2px; background: var(--bg-active); overflow: hidden; }
+.bar-line i { display: block; height: 100%; background: var(--run); transform-origin: 0 50%; transition: transform var(--t-base) linear; }
+
+/* 筛选中 */
+.look-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; margin-bottom: var(--sp-1); padding: 0 var(--sp-2); color: var(--text-2); font-size: var(--fs-meta); }
+.look-row .cut { flex: 1; }
+.pop .row > .slot { width: 0; margin-right: calc(-1 * var(--sp-2)); }
+.lost span { color: var(--wait); }
+
+/* 还没有项目 */
+.tree-empty { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-2); }
+.tree-empty p { margin: 0 0 var(--sp-1); color: var(--text-2); }
+.tree-empty .btn { justify-content: flex-start; background: var(--bg-raised); }
+.tree-empty .btn:hover { background: var(--bg-hover); }
+.start .col > .do { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); }
+
+/* 从访达拖进来 */
+.side.drop-in { box-shadow: inset 0 0 0 2px var(--focus); }
+
+/* 表单 */
+.modal.form { width: min(460px, calc(100vw - 32px)); }
+.modal.form header { margin-bottom: 0; }
+.field select { width: 100%; height: 34px; padding: 0 30px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--bg-main); color: inherit; font: inherit; }
+.field select:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 1px var(--focus); }
+.place { display: flex; gap: var(--sp-2); }
+.place input { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.place .btn { flex: none; height: 34px; }
+.form-err { color: var(--fail) !important; }
+.colors { min-width: 0; margin: var(--sp-4) 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.colors legend { margin-bottom: 4px; padding: 0; color: var(--text-2); }
+.colors label { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-m); }
+.colors label:hover { background: var(--bg-hover); }
+.colors label:has(:checked) { box-shadow: inset 0 0 0 2px var(--focus); }
+.colors label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.colors input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.colors .dot { width: 16px; height: 16px; border-radius: 50%; pointer-events: none; }
+.check { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
+.check input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--focus); }
+.form > form > .check { margin-top: var(--sp-3); }
+.checks { max-height: min(320px, 44vh); margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-3); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-m); }
+.checks .ic { flex: none; color: var(--text-3); }

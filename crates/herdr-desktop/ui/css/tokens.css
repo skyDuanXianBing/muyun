@@ -1,0 +1,128 @@
+/* 设计变量。数值来自用户定稿的界面稿，改动前先对照稿子。 */
+:root {
+  /* 字体 */
+  --font-ui: -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, "PingFang SC", monospace;
+  /* 字号 / 行高 */
+  --fs-meta: 12px;   --lh-meta: 16px;
+  --fs-ui: 13px;     --lh-ui: 20px;
+  --fs-title: 14px;  --lh-title: 20px;
+  --fs-body: 15px;   --lh-body: 26px;
+  --fs-h3: 16px;     --lh-h3: 26px;
+  --fs-h2: 18px;     --lh-h2: 28px;
+  --fs-page: 24px;   --lh-page: 34px;
+  --fs-code: 13px;   --lh-code: 21px;
+  --fw-normal: 400;  --fw-medium: 500;  --fw-bold: 600;
+  /* 间距 */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
+  /* 圆角 */
+  --r-s: 6px; --r-m: 8px; --r-l: 12px; --r-bubble: 18px; --r-composer: 20px; --r-full: 999px;
+  /* 尺寸 */
+  --w-sidebar: 300px;
+  --w-read: 744px;
+  --w-panel: 560px;       /* 文件面板默认宽，可拖动 */
+  --w-panel-min: 340px;
+  --w-main-min: 420px;    /* 主区小于它时，面板改为浮在主区上 */
+  --h-bar: 52px;
+  --h-row: 32px;
+  --h-row-proj: 30px;
+  --h-row-session: 28px;
+  --h-row-file: 28px;
+  --h-row-agent: 50px;
+  --h-btn: 32px;
+  --icon: 16px;
+  /* 动效 */
+  --t-fast: 120ms; --t-base: 180ms; --ease: cubic-bezier(.2, 0, 0, 1);
+}
+/* 字号档位：标准就是定稿的数值，其余按比例放缩 */
+:root[data-size="small"] {
+  --fs-ui: 12px; --lh-ui: 18px; --fs-title: 13px; --fs-body: 14px; --lh-body: 24px; --fs-h3: 15px; --lh-h3: 24px; --fs-h2: 17px; --lh-h2: 26px; --fs-page: 22px; --lh-page: 32px; --fs-code: 12px; --lh-code: 19px;
+}
+:root[data-size="large"] {
+  --fs-meta: 13px; --lh-meta: 17px; --fs-ui: 14px; --lh-ui: 21px; --fs-title: 15px; --lh-title: 21px; --fs-body: 17px; --lh-body: 29px; --fs-h3: 18px; --lh-h3: 29px; --fs-h2: 20px; --lh-h2: 31px; --fs-page: 26px; --lh-page: 37px; --fs-code: 14px; --lh-code: 23px;
+}
+:root[data-size="huge"] {
+  --fs-meta: 14px; --lh-meta: 18px; --fs-ui: 15px; --lh-ui: 22px; --fs-title: 16px; --lh-title: 22px; --fs-body: 19px; --lh-body: 32px; --fs-h3: 20px; --lh-h3: 32px; --fs-h2: 23px; --lh-h2: 34px; --fs-page: 29px; --lh-page: 40px; --fs-code: 16px; --lh-code: 26px;
+  --h-row: 34px; --h-row-proj: 32px; --h-row-session: 30px; --h-row-file: 30px; --h-row-agent: 54px;
+}
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --bg-main: #ffffff;
+  --bg-main-0: rgba(255, 255, 255, 0);  /* 输入框上沿的淡出起点 */
+  --bg-side: #f1f4f4;
+  --bg-hover: #e6eaea;
+  --bg-active: #dbe1e1;
+  --pick-bg: #d9e6f8;      /* 左栏多选 */
+  --bg-soft: #f3f5f5;      /* 用户气泡、代码块、分段控件底 */
+  --bg-raised: #ffffff;    /* 输入框、菜单、分段控件选中项 */
+  --bg-term: #fafbfb;
+  --line: #e1e6e6;
+  --line-strong: #c9d0d0;
+  --text-1: #1a1e1f;
+  --text-2: #4b5354;
+  --text-name: #353b3c; /* 左栏文件夹名，介于 1 和 2 之间 */
+  --text-3: #626b6c;
+  --ink: #1a1e1f;          /* 主按钮底 */
+  --on-ink: #ffffff;
+  --ink-hover: #363c3d;
+  --link: #1d5cb8;
+  --focus: #2f73d8;
+  --run: #1d5cb8;
+  --wait: #8c5000;
+  --wait-fill: #c97a0a;
+  --wait-line: #e3b978;
+  --wait-bg: #fff9ee;
+  --done: #1d7440;
+  --fail: #b3281f;
+  --add-bg: #e6f5ea;
+  --del-bg: #fcebe9;
+  --syn-key: #8a3b9c;
+  --syn-str: #1d7440;
+  --syn-num: #a34a00;
+  --term-user-bg: #ecf0f0;
+  --shadow-composer: 0 2px 12px rgba(20, 32, 34, .07);
+  --shadow-pop: 0 8px 28px rgba(20, 32, 34, .16);
+  --find-bg: #fbe7a8; --find-now: #f2b632; --find-ink: #1a1e1f;
+  --tag-blue: #3a7fd0; --tag-pink: #d1508a; --tag-orange: #d9822b; --tag-none: #9aa3a4;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-main: #17191a;
+  --bg-main-0: rgba(23, 25, 26, 0);
+  --bg-side: #1f2223;
+  --bg-hover: #2a2e2f;
+  --bg-active: #363b3c;
+  --pick-bg: #263a55;
+  --bg-soft: #232728;
+  --bg-raised: #212526;
+  --bg-term: #131516;
+  --line: #2f3435;
+  --line-strong: #485051;
+  --text-1: #eaeded;
+  --text-2: #bac1c2;
+  --text-name: #d3d8d8;
+  --text-3: #979fa0;
+  --ink: #eaeded;
+  --on-ink: #17191a;
+  --ink-hover: #ffffff;
+  --link: #86b4f4;
+  --focus: #6ea4f0;
+  --run: #86b4f4;
+  --wait: #ecb761;
+  --wait-fill: #dc9a34;
+  --wait-line: #6b5227;
+  --wait-bg: #242017;
+  --done: #74ca92;
+  --fail: #f3938a;
+  --add-bg: #1b2f22;
+  --del-bg: #371f1e;
+  --syn-key: #d3a0e2;
+  --syn-str: #8fd0a4;
+  --syn-num: #edb07a;
+  --term-user-bg: #22282a;
+  --shadow-composer: 0 2px 12px rgba(0, 0, 0, .28);
+  --shadow-pop: 0 10px 32px rgba(0, 0, 0, .5);
+  --find-bg: #54451a; --find-now: #e0a93a; --find-ink: #17191a;
+  --tag-blue: #5f9ee8; --tag-pink: #e277a6; --tag-orange: #e79a4c; --tag-none: #7c8586;
+}
+

@@ -1,0 +1,589 @@
+use super::render::{display_width, put_right_text, put_text, ShellRenderState};
+use super::*;
+
+fn collapsed_groups_for_endpoint<'a>(
+    state: &'a ShellRenderState<'_>,
+    endpoint_id: &ClientEndpointId,
+) -> Option<&'a HashSet<String>> {
+    if endpoint_id.is_local() {
+        Some(state.collapsed_groups)
+    } else {
+        state.remote_collapsed_groups.get(endpoint_id)
+    }
+}
+
+pub(super) fn render_collapsed(
+    buffer: &mut Buffer,
+    area: Rect,
+    config: &ClientShellConfig,
+    state: &mut ShellRenderState<'_>,
+    hits: &mut ShellHitMap,
+) {
+    let palette = &config.palette;
+    super::render::render_sidebar_background(buffer, area, palette);
+    let (workspace_area, divider_y, detail_area) = super::sidebar::collapsed_sidebar_sections(area);
+    let mut total_rows = 0usize;
+    let mut selected_row = None;
+    let reveal = std::mem::take(state.reveal_navigation_workspace);
+    for endpoint in state.endpoints {
+        total_rows += 1;
+        if state.collapsed_endpoints.contains(&endpoint.endpoint_id) {
+            continue;
+        }
+        if let Some(snapshot) = endpoint.snapshot.as_deref() {
+            if reveal {
+                if let Some(target) = state
+                    .selected_workspace_id
+                    .filter(|target| target.endpoint_id == endpoint.endpoint_id)
+                {
+                    selected_row = snapshot
+                        .workspaces
+                        .iter()
+                        .position(|workspace| workspace.workspace_id == target.workspace_id)
+                        .map(|index| total_rows + index);
+                }
+            }
+            total_rows += snapshot.workspaces.len();
+        }
+    }
+    let height = usize::from(workspace_area.height);
+    let max_scroll = total_rows.saturating_sub(height);
+    *state.workspace_scroll = (*state.workspace_scroll).min(max_scroll);
+    if let Some(row) = selected_row {
+        if row < *state.workspace_scroll {
+            *state.workspace_scroll = row;
+        } else if row >= state.workspace_scroll.saturating_add(height) {
+            *state.workspace_scroll = row.saturating_add(1).saturating_sub(height).min(max_scroll);
+        }
+    }
+    hits.workspace_max_scroll = max_scroll;
+    let mut skip = *state.workspace_scroll;
+    let mut y = workspace_area.y;
+    for (index, endpoint) in state.endpoints.iter().enumerate() {
+        if y >= workspace_area.bottom() {
+            break;
+        }
+        let rect = Rect::new(workspace_area.x, y, workspace_area.width, 1);
+        let active = &endpoint.endpoint_id == state.active_endpoint_id;
+        let collapsed = state.collapsed_endpoints.contains(&endpoint.endpoint_id);
+        if skip > 0 {
+            skip -= 1;
+        } else {
+            if active && collapsed {
+                buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
+            }
+            let label = if endpoint.endpoint_id.is_local() {
+                "L".to_owned()
+            } else {
+                (index + 1).to_string()
+            };
+            let marker = if collapsed { "▸" } else { "▾" };
+            put_text(
+                buffer,
+                rect.x,
+                rect.y,
+                rect.width.saturating_sub(1),
+                &format!("{marker}{label}"),
+                Style::default().fg(if endpoint.status == ClientEndpointStatus::Online {
+                    palette.text
+                } else {
+                    palette.overlay0
+                }),
+            );
+            let mut status_badge = Rect::default();
+            if !endpoint.endpoint_id.is_local() {
+                let (glyph, _, color) = endpoint_status_presentation(endpoint.status, palette);
+                let width = display_width(glyph).min(rect.width);
+                status_badge = Rect::new(rect.right().saturating_sub(width), rect.y, width, 1);
+                put_right_text(
+                    buffer,
+                    rect,
+                    rect.y,
+                    glyph,
+                    state.machine_diagnostics.badge_style(
+                        endpoint,
+                        palette,
+                        Style::default().fg(color),
+                    ),
+                );
+            }
+            hits.machines.push(MachineHit {
+                rect,
+                status_badge,
+                collapse_toggle: Rect::new(rect.x, rect.y, u16::from(rect.width > 1), 1),
+                endpoint_id: endpoint.endpoint_id.clone(),
+            });
+            y = y.saturating_add(1);
+        }
+        if collapsed {
+            continue;
+        }
+        let Some(snapshot) = endpoint.snapshot.as_deref() else {
+            continue;
+        };
+        for workspace in &snapshot.workspaces {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            if y >= workspace_area.bottom() {
+                break;
+            }
+            let rect = Rect::new(workspace_area.x, y, workspace_area.width, 1);
+            let focused = active && workspace.focused;
+            let selected = state.selected_workspace_id.is_some_and(|target| {
+                target.matches(&endpoint.endpoint_id, &workspace.workspace_id)
+            });
+            let selection_background = if palette.selection_bg == ratatui::style::Color::Reset {
+                palette.active_row_bg
+            } else {
+                palette.selection_bg
+            };
+            if selected {
+                buffer.set_style(rect, Style::default().bg(selection_background));
+            } else if focused {
+                buffer.set_style(
+                    rect,
+                    Style::default().bg(super::sidebar::workspace_active_background(
+                        palette,
+                        state.selected_workspace_id.is_some(),
+                    )),
+                );
+            }
+            let stale = endpoint.status != ClientEndpointStatus::Online;
+            let number = format!(" {}", workspace.number);
+            let number_width = super::render::display_width(&number).min(rect.width);
+            let dim = if stale {
+                Modifier::DIM
+            } else {
+                Modifier::empty()
+            };
+            put_text(
+                buffer,
+                rect.x,
+                rect.y,
+                number_width,
+                &number,
+                Style::default()
+                    .fg(if focused && !stale {
+                        palette.text
+                    } else {
+                        palette.overlay0
+                    })
+                    .add_modifier(dim),
+            );
+            put_text(
+                buffer,
+                rect.x.saturating_add(number_width),
+                rect.y,
+                rect.width.saturating_sub(number_width),
+                status_icon(workspace.agent_status, config.status_indicators),
+                Style::default()
+                    .fg(if stale {
+                        palette.overlay0
+                    } else {
+                        status_color(workspace.agent_status, palette)
+                    })
+                    .add_modifier(dim),
+            );
+            hits.workspaces.push(WorkspaceHit {
+                rect,
+                endpoint_id: endpoint.endpoint_id.clone(),
+                workspace_id: workspace.workspace_id.clone(),
+                indented: false,
+                expander: Rect::default(),
+                group_toggle: None,
+            });
+            y = y.saturating_add(1);
+        }
+    }
+    if let Some(divider_y) = divider_y {
+        put_text(
+            buffer,
+            workspace_area.x,
+            divider_y,
+            workspace_area.width,
+            &"─".repeat(workspace_area.width as usize),
+            Style::default().fg(palette.surface_dim),
+        );
+    }
+    super::endpoint_agents::render_collapsed(
+        buffer,
+        detail_area,
+        state.endpoints,
+        state.active_endpoint_id,
+        config,
+        hits,
+    );
+    hits.sidebar_toggle = if area.is_empty() || workspace_area.width == 0 {
+        Rect::default()
+    } else {
+        Rect::new(
+            workspace_area.x + workspace_area.width / 2,
+            area.bottom().saturating_sub(1),
+            1,
+            1,
+        )
+    };
+    put_text(
+        buffer,
+        hits.sidebar_toggle.x,
+        hits.sidebar_toggle.y,
+        hits.sidebar_toggle.width,
+        "»",
+        Style::default().fg(palette.overlay0),
+    );
+}
+
+pub(super) fn render_expanded(
+    buffer: &mut Buffer,
+    area: Rect,
+    active_snapshot: Option<&ClientShellSnapshot>,
+    config: &ClientShellConfig,
+    state: &mut ShellRenderState<'_>,
+    hits: &mut ShellHitMap,
+) {
+    let palette = &config.palette;
+    super::render::render_sidebar_background(buffer, area, palette);
+    hits.sidebar_divider = if area.is_empty() {
+        Rect::default()
+    } else {
+        Rect::new(area.right().saturating_sub(1), area.y, 1, area.height)
+    };
+    let (workspace_area, detail_area) =
+        crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
+    hits.sidebar_section_divider =
+        crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
+    put_text(
+        buffer,
+        workspace_area.x,
+        workspace_area.y,
+        workspace_area.width,
+        " machines",
+        Style::default()
+            .fg(palette.overlay0)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let empty_collapsed_groups = HashSet::new();
+
+    use super::render::space_list::{
+        nested, paint_project, paint_session, ProjectLook, Row, SpaceList,
+    };
+    let mut list = SpaceList::default();
+    for (index, endpoint) in state.endpoints.iter().enumerate() {
+        list.machine(index);
+        if !state.collapsed_endpoints.contains(&endpoint.endpoint_id) {
+            if let Some(snapshot) = endpoint.snapshot.as_deref() {
+                let collapsed = collapsed_groups_for_endpoint(state, &endpoint.endpoint_id)
+                    .unwrap_or(&empty_collapsed_groups);
+                list.cards(
+                    index,
+                    snapshot,
+                    collapsed,
+                    &config.spaces,
+                    state.colors_for(&endpoint.endpoint_id, config),
+                    if endpoint.endpoint_id.is_local() {
+                        state.history
+                    } else {
+                        &[]
+                    },
+                );
+            }
+        }
+    }
+    let body = Rect::new(
+        workspace_area.x,
+        workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
+        workspace_area.width,
+        workspace_area
+            .height
+            .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
+    );
+    let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
+    let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
+    let reveal = if reveal_navigation || reveal_focus {
+        list.rows.iter().position(|row| match row {
+            Row::Card {
+                endpoint, entry, ..
+            } => {
+                let endpoint = &state.endpoints[*endpoint];
+                endpoint
+                    .snapshot
+                    .as_deref()
+                    .and_then(|snapshot| snapshot.workspaces.get(entry.index))
+                    .is_some_and(|workspace| {
+                        if reveal_navigation {
+                            state.selected_workspace_id.is_some_and(|target| {
+                                target.matches(&endpoint.endpoint_id, &workspace.workspace_id)
+                            })
+                        } else {
+                            &endpoint.endpoint_id == state.active_endpoint_id
+                                && active_snapshot.is_some_and(|snapshot| {
+                                    snapshot.focused_workspace_id.as_deref()
+                                        == Some(workspace.workspace_id.as_str())
+                                })
+                        }
+                    })
+            }
+            Row::Header { endpoint, header } => {
+                reveal_focus
+                    && header.focused
+                    && header.collapsed
+                    && &state.endpoints[*endpoint].endpoint_id == state.active_endpoint_id
+            }
+            Row::Machine(_) | Row::History { .. } => false,
+        })
+    } else {
+        None
+    };
+    let reveal = list
+        .reveal_history(body, state.history, state.history_reveal)
+        .or(reveal);
+    for (row, rect) in list.viewport(body, state.workspace_scroll, reveal, hits) {
+        // Everything a machine owns is one step further in than its own row.
+        let nested = nested(rect);
+        match row {
+            Row::History {
+                panel,
+                index,
+                place,
+                ..
+            } => {
+                let panel = &state.history[*panel];
+                if let Some(row) = panel.view(*index) {
+                    paint_session(buffer, nested, *place, row, palette);
+                    hits.history.push(panel.hit(*index, rect));
+                }
+            }
+            Row::Header { endpoint, header } => super::render::space_list::paint_header(
+                buffer,
+                nested,
+                *header,
+                state,
+                config,
+                &state.endpoints[*endpoint],
+                hits,
+            ),
+            Row::Machine(index) => {
+                let endpoint = &state.endpoints[*index];
+                let collapsed = state.collapsed_endpoints.contains(&endpoint.endpoint_id);
+                let marker = if collapsed { "▸" } else { "▾" };
+                let status_badge = render_endpoint_row(
+                    buffer,
+                    rect,
+                    marker,
+                    endpoint,
+                    collapsed && &endpoint.endpoint_id == state.active_endpoint_id,
+                    state.machine_diagnostics,
+                    palette,
+                );
+                hits.machines.push(MachineHit {
+                    rect,
+                    status_badge,
+                    collapse_toggle: Rect::new(
+                        rect.x.saturating_add(1),
+                        rect.y,
+                        u16::from(rect.width > 1),
+                        1,
+                    ),
+                    endpoint_id: endpoint.endpoint_id.clone(),
+                });
+            }
+            Row::Card {
+                endpoint,
+                entry,
+                place,
+                expanded,
+            } => {
+                let endpoint = &state.endpoints[*endpoint];
+                let Some(snapshot) = endpoint.snapshot.as_deref() else {
+                    continue;
+                };
+                let Some(workspace) = snapshot.workspaces.get(entry.index) else {
+                    continue;
+                };
+                let look = ProjectLook {
+                    place: *place,
+                    expanded: *expanded,
+                    focused: &endpoint.endpoint_id == state.active_endpoint_id && workspace.focused,
+                    selected: state.selected_workspace_id.is_some_and(|target| {
+                        target.matches(&endpoint.endpoint_id, &workspace.workspace_id)
+                    }),
+                    navigating: state.selected_workspace_id.is_some(),
+                    dragged: false,
+                    stale: endpoint.status != ClientEndpointStatus::Online,
+                    tag: endpoint
+                        .endpoint_id
+                        .is_local()
+                        .then(|| state.workspace_colors.get(&workspace.workspace_id))
+                        .flatten()
+                        .copied(),
+                };
+                hits.workspaces.extend(paint_project(
+                    buffer,
+                    rect,
+                    nested,
+                    &endpoint.endpoint_id,
+                    snapshot,
+                    entry,
+                    look,
+                    collapsed_groups_for_endpoint(state, &endpoint.endpoint_id)
+                        .unwrap_or(&empty_collapsed_groups),
+                    config,
+                ));
+            }
+        }
+    }
+    if let Some(metrics) = hits
+        .workspace_scroll_metrics
+        .filter(|_| !hits.workspace_scrollbar.is_empty())
+    {
+        super::scroll::render_list_scrollbar(buffer, hits.workspace_scrollbar, metrics, palette);
+    }
+
+    if let Some(y) = state
+        .workspace_drop_indicator_row
+        .filter(|&y| y >= body.y && y < body.bottom())
+    {
+        put_text(
+            buffer,
+            body.x,
+            y,
+            body.width,
+            &"─".repeat(body.width.into()),
+            Style::default().fg(palette.accent),
+        );
+    }
+    let footer_y = workspace_area.bottom().saturating_sub(1);
+    if config.mouse_capture {
+        let label = format!(" new · {}", active_endpoint_label(state));
+        hits.new_workspace = Rect::new(
+            workspace_area.x,
+            footer_y,
+            display_width(&label).min(workspace_area.width),
+            u16::from(workspace_area.height > 0),
+        );
+        put_text(
+            buffer,
+            workspace_area.x,
+            footer_y,
+            workspace_area.width,
+            &label,
+            Style::default().fg(palette.overlay0),
+        );
+        let attention = active_snapshot.is_some_and(super::global_menu::global_menu_attention);
+        let width = if attention { 8 } else { 6 }.min(workspace_area.width);
+        hits.global_launcher = Rect::new(
+            workspace_area.right().saturating_sub(width),
+            footer_y,
+            width,
+            1,
+        );
+        put_right_text(
+            buffer,
+            workspace_area,
+            footer_y,
+            if attention { "● menu" } else { "menu" },
+            Style::default().fg(if attention {
+                palette.accent
+            } else {
+                palette.overlay0
+            }),
+        );
+    }
+    super::endpoint_agents::render_expanded(
+        buffer,
+        detail_area,
+        active_snapshot.and_then(|snapshot| snapshot.agent_view_label.as_deref()),
+        state.endpoints,
+        state.active_endpoint_id,
+        config,
+        state.agent_scroll,
+        hits,
+        state.titles,
+    );
+    hits.sidebar_toggle = Rect::new(
+        area.right().saturating_sub(2),
+        area.bottom().saturating_sub(1),
+        u16::from(area.width > 1),
+        u16::from(area.height > 0),
+    );
+    put_text(
+        buffer,
+        hits.sidebar_toggle.x,
+        hits.sidebar_toggle.y,
+        hits.sidebar_toggle.width,
+        "«",
+        Style::default().fg(palette.overlay0),
+    );
+}
+
+fn active_endpoint_label<'a>(state: &'a ShellRenderState<'_>) -> &'a str {
+    state
+        .endpoints
+        .iter()
+        .find(|endpoint| &endpoint.endpoint_id == state.active_endpoint_id)
+        .map_or("Local", |endpoint| endpoint.label.as_str())
+}
+
+fn render_endpoint_row(
+    buffer: &mut Buffer,
+    rect: Rect,
+    marker: &str,
+    endpoint: &ClientShellEndpoint,
+    highlighted: bool,
+    auth: &super::machine_diagnostics::MachineDiagnostics,
+    palette: &Palette,
+) -> Rect {
+    if highlighted {
+        buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
+    }
+    let (glyph, state, color) = endpoint_status_presentation(endpoint.status, palette);
+    let state = if endpoint.status == ClientEndpointStatus::Online {
+        ""
+    } else {
+        state
+    };
+    let signal = if auth.required_for(endpoint) {
+        "! auth".to_owned()
+    } else if endpoint.status == ClientEndpointStatus::Attention {
+        "! error".to_owned()
+    } else if endpoint.endpoint_id.is_local() {
+        String::new()
+    } else if state.is_empty() {
+        glyph.to_owned()
+    } else {
+        format!("{glyph} {state}")
+    };
+    let signal_width = display_width(&signal).min(rect.width);
+    put_text(
+        buffer,
+        rect.x,
+        rect.y,
+        rect.width.saturating_sub(signal_width.saturating_add(1)),
+        &format!(" {marker} {}", endpoint.label),
+        Style::default()
+            .fg(
+                if matches!(endpoint.status, ClientEndpointStatus::Disabled) {
+                    palette.overlay0
+                } else {
+                    palette.text
+                },
+            )
+            .add_modifier(Modifier::BOLD),
+    );
+    put_right_text(
+        buffer,
+        rect,
+        rect.y,
+        &signal,
+        auth.badge_style(endpoint, palette, Style::default().fg(color)),
+    );
+    Rect::new(
+        rect.right().saturating_sub(signal_width),
+        rect.y,
+        signal_width,
+        1,
+    )
+}

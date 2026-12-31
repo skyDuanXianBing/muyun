@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="云边牧羊犬">
+  <!-- 牧羊犬趴在云后面，替你看着。底板占 100–924，系统会再裁圆角、加亮边。 -->
+  <defs>
+    <clipPath id="plate"><path d="M383.4 100H640.6C722.2 100 763.0 100 806.9 113.9C854.9 131.3 892.7 169.1 910.1 217.1C924 261.0 924 301.8 924 383.4V640.6C924 722.2 924 763.0 910.1 806.9C892.7 854.9 854.9 892.7 806.9 910.1C763.0 924 722.2 924 640.6 924H383.4C301.8 924 261.0 924 217.1 910.1C169.1 892.7 131.3 854.9 113.9 806.9C100 763.0 100 722.2 100 640.6V383.4C100 301.8 100 261.0 113.9 217.1C131.3 169.1 169.1 131.3 217.1 113.9C261.0 100 301.8 100 383.4 100Z"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="100" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3f9dab"/><stop offset="1" stop-color="#a3dcd5"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1="230" x2="0" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a282b"/><stop offset="1" stop-color="#33474a"/>
+    </linearGradient>
+    <linearGradient id="blaze" x1="0" y1="306" x2="0" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".68" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e6e8"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="640" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d5ebeb"/>
+    </linearGradient>
+    <path id="front" d="M88 940V816A98 98 0 0 1 227 727A112 112 0 0 1 436 735A108 108 0 0 1 584 731A116 116 0 0 1 802 726A98 98 0 0 1 938 816V940Z"/>
+    <filter id="soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="fold" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="11"/></filter>
+  </defs>
+  <g clip-path="url(#plate)">
+    <path fill="url(#sky)" d="M100 100H924V924H100Z"/>
+    <path fill="#d3efec" opacity=".85" d="M76 940V720A100 100 0 0 1 224 632A96 96 0 0 1 357 613A100 100 0 0 1 515 659A100 100 0 0 1 670 610A96 96 0 0 1 806 629A100 100 0 0 1 952 718V940Z"/>
+    <path id="ear" fill="url(#fur)" d="M300 452C272 392 258 328 270 262C274 240 290 230 310 232C378 240 436 268 478 322Z"/>
+    <use href="#ear" transform="matrix(-1 0 0 1 1024 0)"/>
+    <path fill="url(#fur)" d="M512 280C622 280 704 338 736 428C748 462 776 500 778 560C780 650 730 720 690 752C640 790 580 800 512 800C444 800 384 790 334 752C294 720 244 650 246 560C248 500 276 462 288 428C320 338 402 280 512 280Z"/>
+    <g id="flap">
+      <path fill="#0a1416" opacity=".55" filter="url(#fold)" d="M286 262C340 252 392 262 424 280C408 332 362 390 312 408C298 380 288 320 286 262Z" transform="translate(6 12)"/>
+      <path fill="#46595b" d="M270 262C274 240 290 230 310 232C350 236 392 250 424 274C408 326 362 384 312 402C300 406 291 401 287 390C274 350 264 304 270 262Z"/>
+    </g>
+    <use href="#flap" transform="matrix(-1 0 0 1 1024 0)"/>
+    <path fill="url(#blaze)" d="M512 306C532 306 544 322 548 350C556 410 570 462 602 504C664 532 696 592 686 664C672 748 608 800 512 800C416 800 352 748 338 664C328 592 360 532 422 504C454 462 468 410 476 350C480 322 492 306 512 306Z"/>
+    <path fill="#c98f4e" d="M372 424C382 410 404 406 418 416C424 422 420 432 412 434C398 436 386 438 378 436C370 434 368 430 372 424Z"/><path fill="#c98f4e" d="M652 424C642 410 620 406 606 416C600 422 604 432 612 434C626 436 638 438 646 436C654 434 656 430 652 424Z"/><g transform="translate(398 486)"><circle r="33" fill="#0c1618"/><path fill="#c77f2c" d="M-24 9A26 26 0 0 0 24 9A40 40 0 0 1 -24 9Z"/><circle cx="9" cy="-11" r="9" fill="#ffffff"/></g><g transform="translate(626 486)"><circle r="33" fill="#0c1618"/><path fill="#c77f2c" d="M-24 9A26 26 0 0 0 24 9A40 40 0 0 1 -24 9Z"/><circle cx="9" cy="-11" r="9" fill="#ffffff"/></g><path fill="#182528" d="M512 574C552 574 580 586 580 608C580 640 544 666 512 666C480 666 444 640 444 608C444 586 472 574 512 574Z"/><path fill="#ffffff" opacity=".3" d="M484 592C498 586 526 586 540 592C532 600 492 600 484 592Z"/>
+    <use href="#front" fill="#24606a" opacity=".45" filter="url(#soft)" transform="translate(0 -12)"/>
+    <use href="#front" fill="url(#near)"/>
+  </g>
+</svg>

@@ -1,0 +1,79 @@
+/* 渲染内容：Markdown、代码、公式、图、文件链接。聊天和文件面板共用。 */
+.md { overflow-wrap: anywhere; }
+.md > * { margin: 0; }
+.md > * + * { margin-top: var(--sp-3); }
+.md h2 { font-size: var(--fs-h2); line-height: var(--lh-h2); font-weight: var(--fw-bold); }
+.md h3 { font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-bold); }
+.md > * + h2 { margin-top: var(--sp-6); } .md > * + h3 { margin-top: var(--sp-5); }
+.md h2 + *, .md h3 + * { margin-top: var(--sp-2); }
+.md ul, .md ol { padding-left: 22px; }
+.md li + li { margin-top: var(--sp-1); }
+.md li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.md strong { font-weight: var(--fw-bold); }
+.md code { font-family: var(--font-mono); font-size: var(--fs-code); }
+.md :not(pre) > code { padding: 2px 5px; border-radius: 5px; background: var(--bg-soft); }
+.tbl { overflow-x: auto; }
+.md table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.md th { font-weight: var(--fw-bold); text-align: left; border-bottom: 1px solid var(--line-strong); }
+.md td { border-bottom: 1px solid var(--line); }
+.md th, .md td { padding: 9px var(--sp-4) 9px 0; white-space: nowrap; }
+.md th:last-child, .md td:last-child { padding-right: 0; }
+.md .num { text-align: right; }
+.code { border-radius: var(--r-l); background: var(--bg-soft); overflow: hidden; }
+.code header { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 6px 0 var(--sp-4); color: var(--text-3); font-size: var(--fs-meta); }
+.code pre { margin: 0; padding: 0 var(--sp-4) var(--sp-3); overflow-x: auto; font: var(--fs-code)/var(--lh-code) var(--font-mono); }
+.k { color: var(--syn-key); } .s { color: var(--syn-str); } .d { color: var(--syn-num); } .c { color: var(--text-3); }
+
+
+.md h1 { font-size: 20px; line-height: 30px; font-weight: var(--fw-bold); }
+.md h4, .md h5, .md h6 { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-bold); }
+.md > * + h1 { margin-top: var(--sp-8); } .md > * + h4 { margin-top: var(--sp-4); }
+.md h1 + * { margin-top: var(--sp-3); }
+.md ul ul, .md ul ol, .md ol ul, .md ol ol { margin-top: var(--sp-1); }
+.md li > p { margin: 0; } .md li > p + p, .md li > p + .code, .md li > .code + p { margin-top: var(--sp-2); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-6) 0; }
+.md blockquote { padding-left: var(--sp-4); border-left: 2px solid var(--line-strong); color: var(--text-2); }
+.md blockquote > * { margin: 0; } .md blockquote > * + * { margin-top: var(--sp-2); }
+.md .mid { text-align: center; }
+.md img { max-width: 100%; height: auto; border-radius: var(--r-m); vertical-align: middle; }
+.md kbd { padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 5px; font: var(--fs-meta)/16px var(--font-mono); }
+.md summary { cursor: pointer; }
+.md li.task { list-style: none; position: relative; }
+.md .box { position: absolute; left: -21px; top: 6px; width: 14px; height: 14px; border: 1.4px solid var(--text-3); border-radius: 4px; }
+.md .box.on { border-color: var(--done); background: var(--done); color: var(--bg-main); }
+.md .box .ic { display: block; width: 11px; height: 11px; stroke-width: 2.2; }
+
+/* 链接：网页和文件 */
+.md a, .bubble a { color: var(--link); text-decoration: none; border-radius: var(--sp-1); }
+.md a:hover, .bubble a:hover { text-decoration: underline; }
+.flink { position: relative; padding-left: 20px; }
+.flink > .ic { position: absolute; left: 2px; top: .18em; width: 15px; height: 15px; }
+.flink code { background: none !important; padding: 0 !important; color: inherit; }
+.gone { color: var(--text-2); text-decoration: underline dotted var(--text-3); text-underline-offset: 4px; }
+.netimg { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 代码高亮 */
+.hljs-keyword, .hljs-built_in, .hljs-type, .hljs-literal, .hljs-selector-tag, .hljs-name, .hljs-section, .hljs-meta .hljs-keyword { color: var(--syn-key); }
+.hljs-string, .hljs-regexp, .hljs-attr, .hljs-addition, .hljs-selector-attr, .hljs-link { color: var(--syn-str); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable, .hljs-attribute { color: var(--syn-num); }
+.hljs-title, .hljs-title.function_, .hljs-title.class_ { color: var(--link); }
+.hljs-comment, .hljs-quote, .hljs-meta, .hljs-doctag { color: var(--text-3); }
+.hljs-deletion { color: var(--fail); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: var(--fw-bold); }
+
+/* 图 */
+.diagram { margin-inline: 0; margin-bottom: 0; border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; }
+.diagram header { display: flex; align-items: center; height: 34px; padding: 0 6px 0 var(--sp-4); color: var(--text-3); font-size: var(--fs-meta); }
+.diagram header span { flex: 1; }
+.diagram .draw { display: flex; align-items: center; justify-content: safe center; overflow-x: auto; min-height: 72px; padding: 0 var(--sp-4) var(--sp-4); color: var(--text-3); font-size: var(--fs-ui); }
+.diagram .draw img { border-radius: 0; cursor: zoom-in; }
+.diagram pre { margin: 0; padding: 0 var(--sp-4) var(--sp-3); overflow-x: auto; font: var(--fs-code)/var(--lh-code) var(--font-mono); }
+.diagram .bad { padding: 0 var(--sp-4) var(--sp-2); color: var(--fail); font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.math.block { display: block; overflow-x: auto; overflow-y: hidden; text-align: center; padding: var(--sp-1) 0; }
+.math.wait { font-family: var(--font-mono); font-size: var(--fs-code); }
+.zoom { width: 92vw; height: 90vh; max-width: none; max-height: none; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-l); background: var(--bg-main); color: var(--text-1); }
+.zoom::backdrop { background: rgba(10, 16, 17, .45); }
+.zoom .in { width: 100%; height: 100%; overflow: auto; display: grid; place-items: center; padding: var(--sp-10); }
+.zoom img, .zoom canvas { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.zoom-err { display: grid; justify-items: center; gap: var(--sp-3); color: var(--text-1); }
+.zoom .icon-btn { position: absolute; right: 12px; top: 12px; }

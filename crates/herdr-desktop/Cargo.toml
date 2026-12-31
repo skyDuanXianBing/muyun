@@ -1,0 +1,29 @@
+[package]
+name = "herdr-desktop"
+edition = "2021"
+version = "0.9.5"
+publish = false
+license = "Apache-2.0"
+
+[build-dependencies]
+# Keep Objective-C exception handling for the optional WebKit SPI outside Rust.
+cc = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tempfile = "3"
+ghostty-vt = { path = "../ghostty-vt" }
+base64 = "0.22"
+objc2 = "0.6.4"
+serde_json = "1"
+libc = "0.2"
+block2 = "=0.6.2"
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-app-kit", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKContentWorld", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUserContentController", "WKUserScript", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKFrameInfo", "WKSecurityOrigin", "WKURLSchemeHandler", "WKURLSchemeTask", "WKWebsiteDataStore"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "block2", "NSJSONSerialization", "NSData", "NSError", "NSFileManager", "NSURL", "NSURLRequest", "NSURLResponse", "NSString", "NSGeometry", "NSDate", "NSRunLoop", "NSTimer", "NSAttributedString", "NSDictionary", "NSRange", "NSValue", "NSObjCRuntime", "NSNotification", "objc2-core-foundation"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSOpenPanel", "NSPanel", "NSSavePanel", "NSApplication", "NSWorkspace", "NSAppearance", "NSMenu", "NSMenuItem", "NSRunningApplication", "NSScreen", "NSWindow", "NSToolbar", "NSView", "NSBitmapImageRep", "NSImageRep", "NSColorSpace", "NSResponder", "NSEvent", "NSColor", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSStringDrawing", "NSAttributedString", "NSPasteboard", "NSTextInputClient", "NSTextInputContext", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFAttributedString"] }
+objc2-core-text = { version = "=0.3.2", default-features = false, features = ["std","CTLine","objc2-core-graphics"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std","CGContext", "CGColorSpace"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The isolated window probe synthesizes precise wheel events for its own view.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGEvent"] }

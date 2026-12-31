@@ -1,0 +1,17 @@
+Muyun (牧云)
+
+This product is a modified version of herdr
+(https://github.com/herdrdev/herdr), which is licensed under the Apache
+License, Version 2.0. Copyright in herdr remains with the herdr authors.
+
+Muyun is not an official herdr release and is not affiliated with or endorsed
+by the herdr authors.
+
+The files that were modified or added are listed in MODIFICATIONS.md.
+
+Third-party components keep their own licenses, which are included next to
+their source:
+
+- vendor/libghostty-vt
+- vendor/portable-pty
+- crates/herdr-desktop/ui/vendor (see its README.md)
