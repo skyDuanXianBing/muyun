@@ -62,7 +62,7 @@
 | `too_large` | 超过大小上限；附带 `size` |
 | `is_dir` | 目标是文件夹 |
 | `unsupported` | 这个会话或文件不支持该操作 |
-| `binding_stale` | 窗格里已经是别的会话，页面会重读 |
+| `binding_stale` | 窗格里已经是别的会话，或记录被回退过。发送被拒时页面给“重新读取”，不重发 |
 | `blocked` | agent 正在等待确认，不能发送 |
 | `busy` | 旧码：不能发送，但说不出原因。新宿主改用下面几个 |
 | `history_identity_pending` | 身份待确认。可带 `candidateCount` 和 `terminalSessionId`；只向首个仍在运行、来源匹配且可以核验的冲突会话提供“打开终端”。不回传原始窗格编号。 |
@@ -84,7 +84,7 @@
 | `queue_gone` | 目标消息已经开始处理或不在队列里 | 刷新；提示“这条已经开始处理，不能再改了。” |
 | `prompt_changed` | 确认框已经变了或已经处理，**没有**按下任何选项 | 显示最新的确认框 |
 | `option_gone` | 要选的模型、强度或模式已经不在列表里 | 重新读取列表 |
-| `unsupported_type` | 这种附件不能发给这个 agent | 只提示 |
+| `unsupported_type` | 这种附件不能发给这个 agent | 说明去掉附件，或把路径写在消息里 |
 | `attachment_expired` | 暂存的附件已被清理 | 重新添加 |
 | `attachment_failed` | 带图发送且确认回车未排入时返回；可附 `residue:true` | 已有会话放回原稿，残留时提示先到终端处理。首发见下方的核实规则。回车已排入、链路失联或结果不明仍为 `uncertain`，绝不自动重发 |
 | `needs_confirm` | 需要用户同意的动作没带 `confirm: true`，什么也没做。危险模式等仍需确认 | 只按对应动作提示；换模型不二次询问或重发 |
@@ -521,7 +521,7 @@ Result { failed?: [{ path, code }] }  // 没有 failed 就是全部成功
 | `session.read` | `{sessionId, binding, before, limit}` | `{messages, before?}` |
 | `session.close` | `{sessionId}` | `{}` |
 | `session.send` | `{sessionId, binding, clientId, text, attachments: string[], delivery?〔2〕, clearDraft?〔2〕, command?〔2〕}` | `{status: "queued" \| "written" \| "uncertain", delivery?〔2〕}` |
-| `session.stop` | `{sessionId, binding}` | `{status?: "stopped" \| "uncertain"}` |
+| `session.stop` | `{sessionId, binding}` | `{status?: "stopped" \| "uncertain", reason?: "text_returned"}`；`text_returned` 表示还没开始回答就停了，来源把这句话退回了终端输入框。有结果之前页面不发送 |
 | `session.cancelCreate` | `{clientId}` | `{}`；仅撤销本窗口对应点击尚未提交的首句图片，不关标签，不承诺撤回已开始的写入 |
 | `session.create` | `{projectId, source, clientId, text, attachments: string[], model?〔2〕, effort?〔2〕, mode?〔2〕, command?〔2〕, confirm?: true〔2〕}` | `{session, starting?: boolean}` |
 | `controls.set` 〔2〕 | `{sessionId, binding, model? \| effort? \| mode?, confirm?: true}` | `{status: "applied" \| "unchanged" \| "uncertain", controls?, reason?}` |

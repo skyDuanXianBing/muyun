@@ -148,6 +148,7 @@ export class ChatView {
     $('#rows').addEventListener('keydown', actsKey);
     this.composer = new Composer(this.draftKey, {
       onSend: (...a) => this.send(...a),
+      onHeld: (adding) => this.sayHeld(adding),
       onError: (err) => this.note(explain(err, 'attachment')),
       onTerminal: (command) => this.offerTerminal(command),
       onNew: this.onNew,
@@ -225,7 +226,7 @@ export class ChatView {
   unsureRow(message) {
     const past = this.data.passed(message);
     const id = esc(message.id);
-    const text = past ? '当时没能确认有没有发出' : message.commandPending ? '命令已送出，还没看到结果，请先看终端，不要重复点' : message.state === 'unseen' ? '还没看到它进入对话，可能没有送到，请先到终端看一下' : '不确定是否发出，请到终端看一下';
+    const text = past ? '当时没能确认有没有发出' : message.commandPending ? '命令已送出，还没看到结果，请先看终端，不要重复点' : message.state === 'unseen' ? '还没看到它进入对话，可能没有送到，请先到终端看一下' : '未确认是否发出，文字可能还在终端输入框。打开终端核对，不要重复发送';
     return element(`<div class="sent-err${past ? ' past' : ''}"${past ? '' : ' role="alert"'}><span>${text}</span><button class="link" data-do="view" data-id="term">打开终端</button>${message.commandPending ? '' : `<button class="link" data-do="restore" data-id="${id}">放回输入框</button>`}${message.local ? `<button class="link" data-do="forget" data-id="${id}">不用了，移除</button>` : ''}</div>`);
   }
 
@@ -439,6 +440,7 @@ export class ChatView {
     const disabled = Boolean(sending || hold || (!binding && !data.historyRead));
     if (this.composer.sending !== disabled) this.composer.setSending(disabled);
     this.composer.setSuggestion(suggestion);
+    if (this.held && this.heldWhy() !== this.held) { if ($('#dockNote').textContent.startsWith(this.held)) this.note(''); this.held = ''; }
     const waiting = session.state === 'waiting' && !data.live.prompt;
     const phase = unproven ? 'unproven' : data.starting ? 'starting' : '';
     if (data.starting && !session.live) {
@@ -447,7 +449,7 @@ export class ChatView {
       this.wasPhase = phase;
       this.waiting = waiting;
       if (data.live.choosing) this.askChoice();
-      else if (waiting) this.put('#dockNote', failureHtml({ code: 'blocked' }, { can: this.can }));
+      else if (waiting) this.put('#dockNote', failureHtml({ code: data.failure?.code === 'blocked' ? 'blocked' : 'awaiting' }, { can: this.can }));
       else if (this.kept && !data.starting) this.note(...this.kept);
       else if (!data.failure) this.note(phase === 'starting' ? '如需登录、更新或确认信任，请到终端处理' : '', phase === 'starting');
     }
@@ -476,8 +478,7 @@ export class ChatView {
     // 会话还在等就是没选完，这时读到的当前型号不作数。
     const { choosing } = live;
     if (choosing && session.state !== 'waiting' && (live.controls?.model?.current === choosing.id || Date.now() >= choosing.until)) { live.choosing = null; this.note(''); this.renderActs(); }
-    if (!running && session.state !== 'waiting') data.stopping = false;
-    else data.turnSeen();
+    if (running || session.state === 'waiting') data.turnSeen();
     this.composer.setLive({
       history: !session.live || data.resuming || data.historyRead && !data.binding,
       state: session.live ? session.state : undefined, behind: data.behind, controls: this.controlsNow(), setting: live.setting,
@@ -575,6 +576,24 @@ export class ChatView {
     this.note(`${explain(failure, 'send', store.session(this.session.id)?.source)}${failure.alone === false ? ' 内容接在输入框原有内容的后面。' : ''}`, conflict ? 'conflict' : false);
   }
 
+  /** 现在按了发送也发不出去的原因。 */
+  heldWhy() {
+    const { data } = this;
+    if (data.sending) return '上一条还在发送，稍等再发。';
+    if (!data.binding) return '正在核对会话，好了再发。';
+    return this.session.state === 'running' ? '它正在处理上一件事，等它做完再发。' : '';
+  }
+
+  /** 按了发送却发不出去：说一声为什么，原因过去了自动收起。内容一直在输入框里，不替用户补发。 */
+  sayHeld(adding) {
+    if (this.data.live.choosing) { this.askChoice(); return; }
+    if ($('#historyStatus').textContent) return; // 上面已经写着原因
+    const why = adding ? '附件还在添加，好了再发。' : this.heldWhy();
+    if (!why) return;
+    this.note(`${why}内容留在输入框里。`, false, false, true);
+    this.held = adding ? '' : why;
+  }
+
   get can() { return (name) => this.data.live.can(name); }
 
   /** 只能在终端里用的命令：说清原因，由用户决定去不去，到了终端也由用户自己输入。 */
@@ -620,11 +639,12 @@ export class ChatView {
         if (!ready) throw null;
         if (!['running', 'waiting'].includes(this.session.state)) { data.stopping = false; if (!this.closed) this.composer?.setStopping(false); return; } // 已经自己停了
       }
-      const { status } = await call('session.stop', { sessionId: data.id, binding: data.binding });
+      const { status, reason } = await call('session.stop', { sessionId: data.id, binding: data.binding });
       if (status === 'uncertain') this.note('不确定有没有停下来，请到终端看一下', true);
+      else if (reason === 'text_returned') this.note('已停止。它还没开始回答，刚发的话退回了终端输入框', true, false, true);
     } catch { this.note('没能停止，请到终端处理', true); }
     data.stopping = false;
-    if (!this.closed) this.composer?.setStopping(false);
+    data.listener?.onLive(); // 可能已经离开又回来，由正开着的那一页放开
   }
 
   /** 排队列表里的按钮。 */
@@ -757,7 +777,10 @@ export class ChatView {
   async typed() { while (!this.closed && this.composer?.composing) await new Promise((ok) => { setTimeout(ok, 50); }); }
 
   toEnd() { this.list?.toEnd(); }
-  retry() { this.data.retry(); }
+  retry() {
+    if (this.data.failure) { this.data.failure = null; this.note(''); }
+    this.data.retry();
+  }
   older() { this.data.pageError = null; this.data.older(); }
 
   toggleDiff(button) {

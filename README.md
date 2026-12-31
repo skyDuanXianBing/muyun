@@ -98,8 +98,8 @@ agent 想运行命令或改文件时，聊天里会出现确认卡片，写明�
 
 | “关于本机”里写的 | 下载 |
 |---|---|
-| 芯片：Apple M1、M2、M3…… | `Muyun-1.0.2-macos-arm64.zip` |
-| 处理器：Intel | `Muyun-1.0.2-macos-x86_64.zip` |
+| 芯片：Apple M1、M2、M3…… | `Muyun-1.0.3-macos-arm64.zip` |
+| 处理器：Intel | `Muyun-1.0.3-macos-x86_64.zip` |
 
 Intel 版没有在真正的 Intel Mac 上试过，遇到问题请告诉我们。
 

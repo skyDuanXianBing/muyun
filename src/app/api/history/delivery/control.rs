@@ -50,9 +50,12 @@ impl App {
         } else {
             "screen_changing"
         };
+        // Nothing is written before a stable frame, so a repaint only delays a
+        // stop. Refusing it would fail at random while the answer streams.
+        let retry = live.setting_progress().is_some() || stop.is_some();
         let setting = live.setting_progress().is_some();
         let Some(frame) = runtime.composer_observer()() else {
-            return if setting {
+            return if retry {
                 Ok(FrameResult::Wait)
             } else {
                 Err(changing)
@@ -62,7 +65,7 @@ impl App {
             || !seq.is_multiple_of(2)
             || runtime.synchronized_output_active()
         {
-            return if setting {
+            return if retry {
                 Ok(FrameResult::Wait)
             } else {
                 Err(changing)
@@ -108,8 +111,11 @@ impl App {
                     super::AgentState::Blocked | super::AgentState::Working
                 )
             {
+                live.text_returned(false);
                 return Ok(FrameResult::Wait);
             }
+            let returned = returned_text(&live.source, &frame.plain, composer);
+            live.text_returned(returned);
         }
         let epoch = self.blocked_epoch(&live.binding)?;
         let action = if let Method::TranscriptAnswer(p) = method {
@@ -217,20 +223,47 @@ fn can_interrupt(source: &str, screen: &str) -> bool {
         if row.starts_with("───") {
             return interrupt && tail.next().is_some_and(|prompt| prompt.starts_with('❯'));
         }
-        if row.starts_with(['⏵', '⏸']) && row.split('·').any(|key| key.trim() == "esc to interrupt")
+        // A right-aligned notice such as "auto-compact next" shares this row.
+        if row.starts_with(['⏵', '⏸'])
+            && row.split('·').any(|key| {
+                key.trim_start()
+                    .strip_prefix("esc to interrupt")
+                    .is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("  "))
+            })
         {
             interrupt = true
         }
     }
     false
 }
+/// The turn is over and its message is back in the composer.
+fn returned_text(source: &str, screen: &str, composer: &str) -> bool {
+    source == "cc101" && composer == "draft" && !can_interrupt(source, screen)
+}
 #[cfg(test)]
 mod tests {
-    use super::can_interrupt;
+    use super::{can_interrupt, returned_text};
+    #[test]
+    fn a_message_taken_back_by_an_early_stop_counts_only_after_the_turn_ended() {
+        let idle = "──────\n❯ hello\n──────\n⏵⏵ mode · ← for agents";
+        assert!(returned_text("cc101", idle, "draft"));
+        assert!(!returned_text("cc101", idle, "empty"));
+        assert!(!returned_text("cc101", idle, "unrecognized"));
+        assert!(!returned_text("codex", idle, "draft"));
+        let working = idle.replace("mode", "mode · esc to interrupt");
+        assert!(!returned_text("cc101", &working, "draft"));
+    }
     #[test]
     fn stop_requires_the_active_footer_or_working_indicator() {
         let claude = "──────\n❯ \n──────\n⏵⏵ mode · esc to interrupt · ← for agents";
         assert!(can_interrupt("cc101", claude));
+        let notice =
+            "──────\n❯ \n──────\n⏵⏵ mode (shift+tab to cycle) · esc to interrupt      auto-compact next";
+        assert!(can_interrupt("cc101", notice));
+        assert!(!can_interrupt(
+            "cc101",
+            &notice.replace("interrupt  ", "interrupted ")
+        ));
         assert!(!can_interrupt(
             "cc101",
             &format!("{claude}\n──────\n❯ \n──────")

@@ -61,7 +61,7 @@ export function draftCases(test) {
     // 不确定：输入框是空的，存着的留着。
     await page.evaluate(() => { demo.flags.delivery = 'uncertain'; });
     await enter();
-    await page.getByText('不确定是否发出').waitFor();
+    await page.getByText('未确认是否发出').waitFor();
     assert.equal(await page.inputValue('#input'), '');
     await page.waitForTimeout(200);
     assert.equal((await kept(page)).t1.text, '没发出的');
@@ -120,14 +120,14 @@ export function draftCases(test) {
   test('草稿 6：上次不确定的，重开后先核对对话，已经有了就不放回', async ({ page, shot }) => {
     const plain = (text) => [{ id: 'p', type: 'plain', text }];
     const add = (list) => page.evaluate((l) => { const r = demo.records.get('t1'); r.messages.push(...l); }, list);
-    const warn = page.locator('#dockNote', { hasText: '这条上次不确定是否发出，发送前请先看一眼对话' });
+    const warn = page.locator('#dockNote', { hasText: '这条上次未确认是否发出，发送前请先看一眼对话' });
     const value = () => page.inputValue('#input');
     const gone = () => page.waitForFunction(() => !demo.drafts.has('t1'));
     await go(page, 't1', '缺测'); await idle(page, 't1');
     await page.evaluate(() => { demo.flags.delivery = 'uncertain'; });
     const from = Date.now();
     await page.fill('#input', '可能发出去了'); await page.press('#input', 'Enter');
-    await page.getByText('不确定是否发出').waitFor();
+    await page.getByText('未确认是否发出').waitFor();
     const { unsure } = (await kept(page)).t1;
     assert.ok(unsure.at >= from && unsure.at <= Date.now() && unsure.images === 0 && unsure.after, JSON.stringify(unsure));
 
@@ -175,7 +175,7 @@ export function draftCases(test) {
     await page.evaluate(() => demo.emit('app.closing', {}));
     await page.waitForFunction(() => demo.drafts.get('t1')?.unsure?.at);
     await restart(page); await go(page, 't1', '缺测');
-    await page.getByText('这条上次不确定是否发出').waitFor();
+    await page.getByText('这条上次未确认是否发出').waitFor();
     assert.equal(await page.inputValue('#input'), '刚点发送就退出');
 
     await page.evaluate(() => { demo.flags.firstFail = { code: 'start_unknown', hidden: true }; });

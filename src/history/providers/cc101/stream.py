@@ -213,34 +213,90 @@ def previous_line(f, end):
     return 0
 
 
-def older(f, end, info):
-    rows = []
-    size = 0
-    # Chunked reverse reads amortize seeks without holding a whole session.
-    while end and size < PAGE and len(rows)<128:
-        start = max(0,end-256*1024)
+def reverse_lines(f, end):
+    # Re-read only the range being paged, never retain an entire conversation.
+    while end:
+        start = max(0, end - 256*1024)
         if start:
-            start = previous_line(f,start)
+            start = previous_line(f, start)
         f.seek(start)
         data = f.read(end-start)
-        if len(data)!=end-start or not data.endswith(b'\n'):
+        if len(data) != end-start or not data.endswith(b'\n'):
             raise ValueError()
         pos = len(data)
         while pos:
-            lo = data.rfind(b'\n',0,pos-1)+1
-            if pos-lo>LINE:
+            lo = data.rfind(b'\n', 0, pos-1) + 1
+            if pos-lo > LINE:
                 raise OverflowError()
-            raw = data[lo:pos]
-            row = row_from(raw)
+            yield start+lo, data[lo:pos]
             pos = lo
-            end = start+pos
-            if row:
-                line = project(row,end,raw,info)
-                rows.append(line)
-                size += len(line)
-                if size>=PAGE or len(rows)>=128:
-                    break
-    return end,b''.join(reversed(rows))
+        end = start
+
+
+def prompt(row):
+    if (row.get('type') != 'user' or row.get('isMeta') or row.get('isCompactSummary')
+            or row.get('rowSource') not in (None, 'recorded')
+            or not isinstance(row.get('message'), dict)):
+        return False
+    parts = row['message'].get('content')
+    return isinstance(parts, str) or (isinstance(parts, list) and any(
+        isinstance(p, dict) and p.get('type') in ('text', 'image') for p in parts)
+        and not any(isinstance(p, dict) and p.get('type') == 'tool_result' for p in parts))
+
+
+def rewind_cursor(f, pos, row):
+    # Claude appends the replacement prompt as a sibling of the discarded
+    # prompt. The parent may be an invisible attachment or turn_duration.
+    # Ordinary appends find that parent immediately. Don't infer a rewind
+    # from an out-of-order assistant, a tool result or a missing parent.
+    if 'parentUuid' not in row or not prompt(row):
+        return pos
+    parent = row['parentUuid']
+    uid = row.get('uuid')
+    sid = row.get('sessionId')
+    if not uid or not sid or (parent is not None and not isinstance(parent, str)):
+        return pos
+    sibling = False
+    for offset, raw in reverse_lines(f, pos):
+        if b'"uuid"' not in raw and b'"compact_boundary"' not in raw:
+            continue
+        try:
+            prev = json.loads(raw)
+        except (ValueError, RecursionError):
+            return pos
+        if not isinstance(prev, dict) or prev.get('isSidechain') or prev.get('agentId') is not None:
+            continue
+        if prev.get('isCompactSummary') or prev.get('subtype') == 'compact_boundary':
+            return pos
+        if not prev.get('uuid'):
+            continue
+        if prev.get('sessionId') != sid or prev['uuid'] == uid:
+            return pos
+        if parent and prev['uuid'] == parent:
+            return offset + len(raw) if sibling else pos
+        if 'parentUuid' in prev and prev['parentUuid'] == parent and prompt(prev):
+            sibling = True
+    return 0 if parent is None and sibling else pos
+
+
+def older(f, end, info):
+    rows = []
+    size = 0
+    lines = reverse_lines(f, end)
+    while end and size < PAGE and len(rows) < 128:
+        pos, raw = next(lines)
+        end = pos
+        row = row_from(raw)
+        if row:
+            line = project(row, pos, raw, info)
+            rows.append(line)
+            size += len(line)
+            end = rewind_cursor(f, pos, row)
+            if end != pos:
+                # Jump before publishing a page cursor, including on the
+                # very last row. A different process may serve the next page.
+                lines = reverse_lines(f, end)
+    return end, b''.join(reversed(rows))
 
 
 def frame(dst, mode, body=b''):
@@ -364,7 +420,14 @@ def serve(root, src, dst, offline=False):
                         if len(line)>LINE: raise OverflowError()
                         if not line.endswith(b'\n'): break
                         row = row_from(line)
-                        if row: data.extend(project(row,complete,line,info))
+                        if row:
+                            if row.get('type') == 'user' and 'parentUuid' in row:
+                                if rewind_cursor(f, complete, row) != complete:
+                                    # Invalidate earlier page anchors and original handles;
+                                    # Watch emits session.reset and reopens from the new leaf.
+                                    raise ValueError()
+                                f.seek(complete + len(line))
+                            data.extend(project(row,complete,line,info))
                         complete += len(line)
                     frame(dst,1 if data else 0,data)
                 else:

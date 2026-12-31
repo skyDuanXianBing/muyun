@@ -56,7 +56,7 @@ export async function settleDoubt(key, look, where) {
   const back = { text, files: [], unsure: draft.unsure };
   if (blank(key)) Object.assign(draftOf(key), back); else giveBack(key, back);
   const lost = files > 0 ? `${files} 张图片没有保留，要重新添加。` : '';
-  return `这条上次不确定是否发出，发送前请先看一眼${where}。${lost}`;
+  return `这条上次未确认是否发出，发送前请先看一眼${where}。${lost}`;
 }
 
 /** 恢复时要说的话，只说一次。 */

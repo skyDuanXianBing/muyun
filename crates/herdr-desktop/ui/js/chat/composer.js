@@ -35,11 +35,11 @@ function commandOf({ text, command }) {
 
 export class Composer {
   /**
-   * onSend(text, files, draft, {delivery, command, clearDraft}) 由外部提供；onError 显示附件失败；
+   * onSend(text, files, draft, {delivery, command, clearDraft}) 由外部提供；onHeld(附件还没添加好) 说明为什么现在按了也发不出去；onError 显示附件失败；
    * onTerminal(command) 处理只能在终端里用的命令；onNew() 处理要另开会话的命令；context() 给补全用；history() 返回以前发过的文字，从新到旧。
    */
-  constructor(key, { onSend, onError, onTerminal, onNew, help = () => ({}), onPicker = () => {}, context = () => ({}), history = () => [] }) {
-    Object.assign(this, { key, onSend, onError, onTerminal, onNew, help, onPicker, context, history, past: null, live: {} });
+  constructor(key, { onSend, onHeld, onError, onTerminal, onNew, help = () => ({}), onPicker = () => {}, context = () => ({}), history = () => [] }) {
+    Object.assign(this, { key, onSend, onHeld, onError, onTerminal, onNew, help, onPicker, context, history, past: null, live: {} });
     this.input = $('#input');
     this.box = $('#composer');
     this.input.value = this.draft.text;
@@ -100,7 +100,7 @@ export class Composer {
   /** live：{state, behind, stop, queue, steer, controls, setting, agent, model, placeholder}。behind：看着空闲，其实前面还有没做完的。 */
   setLive(live) {
     this.live = live;
-    this.busy = !live.hold && (live.state === 'running' || live.state === 'waiting');
+    this.setBusy();
     this.basePlaceholder = live.placeholder;
     this.renderTools();
     this.sync();
@@ -109,6 +109,8 @@ export class Composer {
     const { slash } = this.context();
     if (slash !== this.slash) { this.slash = slash; if (!this.composing && document.activeElement === this.input) this.completer.update(); }
   }
+
+  setBusy() { this.busy = !this.live.hold && (Boolean(this.stopping) || this.live.state === 'running' || this.live.state === 'waiting'); }
 
   /** 运行中能用的发送方式。命令不能插话。 */
   get ways() { return ['queue', 'steer'].filter((k) => this.live[k] && !(k === 'steer' && commandOf(this.draft))); }
@@ -119,6 +121,8 @@ export class Composer {
     const can = this.ways;
     return can.includes(store.prefs.busyDelivery) ? store.prefs.busyDelivery : can[0];
   }
+  /** ccN 答完了、只剩后台命令在跑时也报“运行中”。附件排不了队，前面又没有等着的，就直接发；后台核实它真在回答会退回来。 */
+  get direct() { return this.live.state === 'running' && this.draft.files.length > 0 && !this.live.behind && /^cc[1-9][0-9]*$/.test(this.live.agent || ''); }
   /** 两种都支持时的另一种，多按一个键。 */
   get others() { return this.live.state === 'running' && this.ways.length > 1 ? (this.delivery === 'queue' ? 'steer' : 'queue') : undefined; }
 
@@ -229,37 +233,46 @@ export class Composer {
   sync() {
     const { text, files } = this.draft;
     const full = Boolean(text.trim()) || files.length > 0;
-    const how = this.delivery;
-    this.placeholder = this.readOnly || (how ? DELIVERY[how].say : this.basePlaceholder) || '';
+    const { direct } = this;
+    const how = direct ? undefined : this.delivery;
+    this.placeholder = this.readOnly || (this.stopping ? '正在停止，停下后再发' : how ? DELIVERY[how].say : this.basePlaceholder) || '';
     this.renderSuggestion();
     const button = $('#send'), group = $('#sendGroup'), stop = $('#stop');
     const had = [button, stop].includes(document.activeElement);
     // 运行中：不支持排队就只有“停止”；支持时，写了内容才出现发送键。
-    group.hidden = !this.live.history && (Boolean(this.readOnly) || (this.busy && !(how && full)));
+    group.hidden = !this.live.history && (Boolean(this.readOnly) || (this.busy && !((how || direct) && full)));
     stop.hidden = !this.busy || !this.live.stop;
-    $('#sendHow').hidden = !this.others;
+    $('#sendHow').hidden = direct || !this.others;
     group.classList.toggle('how', Boolean(how));
     const label = how ? DELIVERY[how].label : '发送';
     this.put(button, how ? `${icon(DELIVERY[how].icon)}<span>${label}</span>` : icon('up'));
     button.setAttribute('aria-label', label);
     button.title = `${label}（${sendKeys().send}）`;
-    button.disabled = Boolean(this.readOnly) || Boolean(this.live.hold) || Boolean(this.sending) || !full || files.some((f) => !f.id);
+    button.disabled = Boolean(this.readOnly) || Boolean(this.live.hold) || Boolean(this.stopping) || Boolean(this.sending) || !full || files.some((f) => !f.id);
     if (had && !document.activeElement?.checkVisibility()) this.input.focus();
   }
 
+  /** 停下来有了结果才放开：看着空闲时后台可能还在核对，这时发会被拒。写的字一直留着。 */
   setStopping(on) {
+    this.stopping = on;
     const stop = $('#stop');
     stop.disabled = on;
     this.put(stop, on ? statusIcon('running') : icon('stop'));
     stop.setAttribute('aria-label', on ? '正在停止' : '停止');
+    this.setBusy();
+    this.sync();
   }
 
   submit({ delivery, clearDraft, agreed } = {}) {
     const button = $('#send');
-    if (this.sending || this.readOnly || button.disabled || $('#sendGroup').hidden) return;
+    if (this.sending || this.readOnly || button.disabled || $('#sendGroup').hidden) {
+      const { text, files } = this.draft;
+      if (text.trim() || files.length) this.onHeld?.(files.some((f) => !f.id)); // 按了不能没反应
+      return;
+    }
     const over = tooMany(this.draft.files);
     if (over) { this.onError({ say: over }); return; }
-    const later = delivery || this.delivery;
+    const later = this.direct ? 'now' : delivery || this.delivery;
     if (this.draft.files.length && (later === 'queue' || later === 'steer')) { this.onError({ say: '带附件的消息不能排队或插话，等它这一轮结束再发。内容留在输入框里。' }); return; }
     const chosen = commandOf(this.draft);
     const whole = this.draft.text.trim();

@@ -100,3 +100,24 @@ fn native_menu_metadata_includes_overflow_and_defaults_without_alias_collisions(
     assert!(catalog::claude(unversioned.as_bytes()).is_err());
     assert!(c.get("mode").is_none());
 }
+
+#[test]
+fn a_stop_is_confirmed_by_old_and_new_claude_interrupt_rows_only() {
+    let screen = |row: &str| format!("❯ hello\n\n{row}\n\n─────\n❯\n─────\n  ⏸ manual mode on");
+    let text = "Interrupted · What should Claude do instead?";
+    for row in [format!("  ⎿ \u{a0}{text}"), format!("∷ {text}")] {
+        assert_eq!(live::interrupt_markers(&screen(&row), "cc101"), 1, "{row}");
+        assert_eq!(live::interrupt_markers(&screen(&row), "pi"), 0);
+        // An earlier stop must not confirm the next one.
+        let twice = format!("{row}\n{}", screen(&row));
+        assert_eq!(live::interrupt_markers(&twice, "cc101"), 2);
+    }
+    for row in [
+        text.to_string(),
+        format!("● {text}"),
+        format!("∷ {text} ok"),
+        "∷ Interrupted".into(),
+    ] {
+        assert_eq!(live::interrupt_markers(&screen(&row), "cc101"), 0, "{row}");
+    }
+}

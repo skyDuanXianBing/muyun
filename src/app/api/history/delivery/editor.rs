@@ -1,7 +1,9 @@
 //! Inspect only a stationary, bottom-of-buffer composer. Ghostty has already
 //! interpreted the PTY stream; its formatted viewport preserves per-cell SGR
 //! (in particular, faint is not the same thing as a grey foreground).
+mod background;
 mod paste;
+pub(super) use background::background_only;
 mod recap;
 use crate::pane::ComposerFrame;
 #[cfg(test)]

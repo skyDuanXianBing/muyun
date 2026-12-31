@@ -206,7 +206,11 @@ impl Control {
             "transcript_control"
         };
         let ok = v["type"] == kind && v["status"] == expected;
-        Ok(json!({"status":if ok{expected}else{"uncertain"}}))
+        let mut result = json!({"status":if ok{expected}else{"uncertain"}});
+        if ok && expected == "stopped" && v["reason"] == "text_returned" {
+            result["reason"] = "text_returned".into();
+        }
+        Ok(result)
     }
 }
 

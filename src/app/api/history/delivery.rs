@@ -94,10 +94,23 @@ impl App {
         })
     }
     pub(crate) fn submit_target(&self, p: &TranscriptSubmitParams) -> Result<Target> {
+        self.submit_stage(p, false)
+    }
+    fn submit_stage(&self, p: &TranscriptSubmitParams, enter: bool) -> Result<Target> {
         if p.session_id.starts_with("tmp-") {
             return Err("first_message_requires_terminal");
         }
-        self.composer_target(&p.workspace_id, &p.pane_id, &p.terminal_id, true, true)
+        match self.composer_target(&p.workspace_id, &p.pane_id, &p.terminal_id, true, true) {
+            Err("agent_working") if self.background_prompt(p, enter) => {
+                let target = self.bound_target(p, false)?;
+                if matches!(target.evidence.provider.as_str(), "claude" | "cc101") {
+                    Ok(target)
+                } else {
+                    Err("agent_working")
+                }
+            }
+            result => result,
+        }
     }
     pub(crate) fn bound_target(
         &self,
@@ -379,7 +392,7 @@ impl App {
         let target = if steering.is_some() {
             self.bound_target(p, false)?
         } else {
-            match self.submit_target(p) {
+            match self.submit_stage(p, enter) {
                 Ok(t) => t,
                 Err(_) if may_dismiss && staged.is_some() && proof.is_codex() => {
                     esc_only = true;
@@ -456,6 +469,15 @@ impl App {
         if !dismiss
             && steering.is_none()
             && (snapshot.visible_working || snapshot.state == AgentState::Working)
+        {
+            return Err("agent_working");
+        }
+        // A background shell can keep the session busy after the foreground
+        // reply. Recheck the actual sequenced frame before both paste and Enter.
+        if steering.is_none()
+            && matches!(now.provider.as_str(), "claude" | "cc101")
+            && self.queue_state(p)?.0 == AgentState::Working
+            && !editor::background_only(&frame, &snapshot, enter)
         {
             return Err("agent_working");
         }

@@ -17,6 +17,11 @@ def message(uid, body, role='user', sid=SID):
                        'message':{'content':body}},ensure_ascii=False,separators=(',',':')).encode()+b'\n'
 
 
+def linked(uid, parent, text='1', role='user', **flags):
+    obj = json.loads(message(uid, text, role))
+    return json.dumps({**obj, 'parentUuid':parent, 'isSidechain':False, **flags}).encode()+b'\n'
+
+
 class StreamTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -44,6 +49,50 @@ class StreamTest(unittest.TestCase):
             self.assertEqual(mode,expected)
         data=self.child.stdout.read(n)
         return mode,[json.loads(line) for line in data.splitlines()]
+
+    def test_rewind_rebuilds_only_confirmed_main_prompt_siblings(self):
+        head = linked('first', None) + linked('answer', 'first', 'ok', 'assistant')
+        anchor = linked('hook', 'answer', role='system', subtype='turn_duration')
+        old = (linked('old', 'hook') + linked('tool', 'old', [{'type':'tool_use'}], 'assistant')
+               + linked('result', 'tool', [{'type':'tool_result'}]) + linked('next', 'result'))
+        other = linked('replacement', 'hook', [{'type':'image'}, {'type':'text','text':'1'}])
+        final = linked('final', 'hook', rowSource='recorded')
+        self.file.write_bytes(head+anchor+old+other+final)
+        rows = self.poll('T', 2)[1]
+        self.assertEqual([r['uuid'] for _,r in rows], ['first','answer','final'])
+        self.assertEqual(rows[-1][0], len(head+anchor+old+other))
+        self.assertEqual(self.file.read_bytes(), head+anchor+old+other+final)
+
+    def test_rewind_invalidates_subscribed_page_only_on_complete_prompt(self):
+        self.file.write_bytes(linked('first',None)+linked('old','first'))
+        self.poll('T',2)
+        with self.file.open('ab') as f:
+            f.write(linked('new','first')[:-1])
+        self.poll('?',0)
+        with self.file.open('ab') as f:
+            f.write(b'\n')
+        self.poll('?',5)
+
+    def test_rewind_skips_sibling_across_chunks_and_page_boundary(self):
+        prefix = linked('first',None)
+        suffix = linked('second','first')
+        for i in range(127):
+            suffix += linked(str(i),'second',role='assistant')
+        self.file.write_bytes(prefix+linked('old','first','x'*600000)+suffix)
+        self.assertEqual(self.poll('T',3)[1][0][1]['uuid'],'second')
+        self.assertEqual([r['uuid'] for _,r in self.poll('B',2)[1]],['first'])
+
+    def test_parallel_tools_compaction_and_non_prompts_do_not_prune(self):
+        data = (linked('first',None)+linked('a','first',role='assistant')
+                +linked('b','first',role='assistant')+linked('t','a',[{'type':'tool_result'}])
+                +linked('r','a',[{'type':'tool_result'}])+linked('old','r')
+                +linked('agent','r',agentId='a')+linked('sub','r',isSidechain=True)
+                +linked('meta','r',isMeta=True)+linked('local','r',rowSource='local')
+                +linked('summary','r',isCompactSummary=True)+linked('current','r')
+                +linked('after','unknown')+linked('unknown2','unknown'))
+        self.file.write_bytes(data)
+        self.assertEqual([r['uuid'] for _,r in self.poll('T',2)[1]],
+                         ['first','a','b','t','r','old','meta','local','summary','current','after','unknown2'])
 
     def test_queue_tail_is_verified_bounded_and_independent_of_page_frames(self):
         last = message('last','done','assistant')

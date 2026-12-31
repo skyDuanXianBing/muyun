@@ -9,8 +9,7 @@ impl App {
         }
         Ok(ws.terminal_id(key).ok_or(STALE)?.as_str().to_string())
     }
-    // Timer work for non-empty queues only. Do not probe the foreground job
-    // or read the screen until the terminal reports idle.
+    // No process or terminal-content reads on the regular queue timer.
     pub(crate) fn queue_state(&self, p: &TranscriptSubmitParams) -> Result<(AgentState, u64)> {
         let (w, key) = self.parse_pane_id(&p.pane_id).ok_or(STALE)?;
         let ws = &self.state.workspaces[w];
@@ -25,6 +24,35 @@ impl App {
             .and_then(|r| r.input_revision())
             .ok_or(STALE)?;
         Ok((t.state, revision))
+    }
+    // Only a hint to re-enter the normal submission checks. Caller already
+    // verified the workspace/terminal pair and that the reported state is busy.
+    pub(crate) fn background_prompt(&self, p: &TranscriptSubmitParams, enter: bool) -> bool {
+        let Some((w, key)) = self.parse_pane_id(&p.pane_id) else {
+            return false;
+        };
+        let Some(tid) = self.state.workspaces[w].terminal_id(key) else {
+            return false;
+        };
+        let Some(t) = self.state.terminals.get(tid) else {
+            return false;
+        };
+        if t.state != AgentState::Working
+            || t.managed_agent_launch_pending()
+            || !matches!(
+                t.effective_agent_label(),
+                Some("claude" | "cc101" | "agent")
+            )
+        {
+            return false;
+        }
+        self.terminal_runtimes
+            .get(tid)
+            .and_then(|rt| rt.composer_observer()())
+            .is_some_and(|frame| {
+                frame.plain.contains("shell")
+                    && editor::background_only(&frame, &detect("cc101", &frame.plain), enter)
+            })
     }
     pub(crate) fn queue_gate(
         &self,
@@ -62,7 +90,9 @@ impl App {
         {
             return Err("blocked");
         }
-        let working = state == AgentState::Working
+        let shell_only = matches!(source.as_str(), "cc101" | "claude")
+            && editor::background_only(&frame, &snapshot, false);
+        let working = (state == AgentState::Working && !shell_only)
             || snapshot.visible_working
             || snapshot.state == AgentState::Working;
         if !working {

@@ -98,8 +98,8 @@ Get the file for your Mac from the [releases page](https://github.com/skyDuanXia
 
 | About This Mac says | Download |
 |---|---|
-| Chip: Apple M1, M2, M3… | `Muyun-1.0.2-macos-arm64.zip` |
-| Processor: Intel | `Muyun-1.0.2-macos-x86_64.zip` |
+| Chip: Apple M1, M2, M3… | `Muyun-1.0.3-macos-arm64.zip` |
+| Processor: Intel | `Muyun-1.0.3-macos-x86_64.zip` |
 
 The Intel build has not been tried on a real Intel Mac. Please tell us if something goes wrong.
 

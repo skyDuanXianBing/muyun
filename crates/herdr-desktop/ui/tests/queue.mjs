@@ -219,7 +219,7 @@ export function queueCases(test) {
     // 不确定有没有写进去：绝不改成排队。
     await page.evaluate(() => { demo.flags.delivery = 'uncertain'; demo.log.length = 0; });
     await sendOne(page, '葡萄');
-    await page.getByText('不确定是否发出').waitFor();
+    await page.getByText('未确认是否发出').waitFor();
     assert.equal((await asked(page, 'send')).length, 1);
     assert.equal(await page.locator('.queue-row').count(), 0);
   });

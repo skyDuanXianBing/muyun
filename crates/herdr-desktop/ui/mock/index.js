@@ -295,7 +295,8 @@ export async function createHost(emit) {
       last.blocks.push({ id: `stop${++serial}`, type: 'notice', text: '已停止' });
       await wait(150);
       patch(r, { state: 'idle', activity: null, prompt: null, ops: [{ op: 'upsert', message: last }] });
-      return { status: 'stopped' };
+      if (flags.stopLag) await wait(flags.stopLag); // 已经空闲，后台还在核对
+      return { status: 'stopped', ...(flags.stopReason ? { reason: flags.stopReason } : {}) };
     },
     'controls.set': async ({ sessionId, confirm, ...change }) => {
       const r = get(sessionId);

@@ -40,6 +40,7 @@ struct Flight {
 struct Line {
     data: Saved,
     idle: Option<Instant>,
+    shell_check: Option<Instant>,
     flight: Option<Flight>,
     approved: bool,
 }
@@ -90,6 +91,7 @@ impl Line {
         Self {
             data,
             idle: None,
+            shell_check: None,
             flight: None,
             approved: false,
         }
@@ -141,9 +143,17 @@ impl Line {
                 return None;
             }
             Ok((AgentState::Working, _)) => {
-                self.idle = None;
-                self.approved = false;
-                return None;
+                // Only nonempty queues, at most one frame per second. A
+                // completed foreground still needs the normal reply receipt.
+                if self.shell_check.is_some_and(|at| now < at) {
+                    return None;
+                }
+                self.shell_check = Some(now + Duration::from_secs(1));
+                if !app.background_prompt(input, false) {
+                    self.idle = None;
+                    self.approved = false;
+                    return None;
+                }
             }
             Ok((AgentState::Blocked, _)) => {
                 self.pause("blocked");

@@ -344,8 +344,8 @@ test('排队和不确定回执不自动重发，连点只发送一次', async ({
     await page.evaluate(() => { const b = document.querySelector('#send'); b.click(); b.click(); });
     await page.waitForFunction(() => document.querySelector('#send').getAttribute('aria-busy') === 'false');
     const row = page.locator('.msg.user', { hasText: status });
-    await row.getByText(status === 'queued' ? '正在发送' : '不确定是否发出，请到终端看一下').waitFor();
-    if (status === 'uncertain') await row.getByText('打开终端').waitFor();
+    await row.getByText(status === 'queued' ? '正在发送' : '未确认是否发出，文字可能还在终端输入框。打开终端核对，不要重复发送').waitFor();
+    if (status === 'uncertain') await row.getByRole('button', { name: '打开终端' }).waitFor();
   }
   const ids = await page.evaluate(() => demo.log.filter(([k]) => k === 'send').map(([, id]) => id));
   assert.equal(ids.length, 2);

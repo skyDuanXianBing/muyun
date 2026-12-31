@@ -56,6 +56,8 @@ enum Controller {
         turn: u64,
         native: bool,
         markers: usize,
+        /// Consecutive idle frames whose composer got the sent text back.
+        returned: u8,
     },
     Claude(claude::Claude),
     Codex(codex::Codex),
@@ -94,6 +96,13 @@ impl Live {
         match self.controller {
             Controller::Stop { turn, .. } => Some(turn),
             _ => None,
+        }
+    }
+    /// Claude Code takes an unanswered message back into its composer and
+    /// draws no interrupt row. The composer was verified empty before Esc.
+    pub(crate) fn text_returned(&mut self, seen: bool) {
+        if let Controller::Stop { returned, .. } = &mut self.controller {
+            *returned = if seen { returned.saturating_add(1) } else { 0 };
         }
     }
     pub(crate) fn begin(
@@ -165,6 +174,7 @@ impl Live {
                     turn,
                     native: false,
                     markers: 0,
+                    returned: 0,
                 },
             }));
         }
@@ -241,13 +251,16 @@ impl Live {
         match &mut self.controller {
             Controller::Answer => Err("prompt_changed"),
             Controller::Stop {
-                native, markers, ..
+                native,
+                markers,
+                returned,
+                ..
             } => {
                 let visible = interrupt_markers(&frame.plain, &self.source);
                 if !self.started {
                     *markers = visible;
                     Ok(Action::Key("escape"))
-                } else if empty && (*native || visible > *markers) {
+                } else if *returned >= 2 || empty && (*native || visible > *markers) {
                     Ok(Action::Done)
                 } else {
                     Ok(Action::Wait)
@@ -298,7 +311,8 @@ impl Live {
         } else if self.stop_turn().is_some() {
             ResponseResult::TranscriptControl {
                 status: "stopped".into(),
-                reason: None,
+                reason: matches!(&self.controller, Controller::Stop { returned: 2.., .. })
+                    .then(|| "text_returned".into()),
                 controls: None,
             }
         } else if self.writing {
@@ -322,16 +336,18 @@ impl Live {
         }
     }
 }
-fn interrupt_markers(screen: &str, source: &str) -> usize {
+pub(super) fn interrupt_markers(screen: &str, source: &str) -> usize {
     screen
         .lines()
         .rev()
         .take(20)
         .filter(|line| match source {
             "pi" => line.trim() == "Operation aborted",
+            // Claude Code 2.1.358 marks a stopped answer with a proportion
+            // sign, but a stopped tool still uses the old corner.
             "cc101" => line
                 .trim()
-                .strip_prefix('⎿')
+                .strip_prefix(['⎿', '∷'])
                 .is_some_and(|body| body.trim() == "Interrupted · What should Claude do instead?"),
             "codex" => line.trim().starts_with("■ Conversation interrupted"),
             _ => false,

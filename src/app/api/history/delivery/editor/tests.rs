@@ -4,6 +4,87 @@ fn screen(bytes: &str) -> TerminalRuntime {
     TerminalRuntime::test_with_screen_bytes(80, 16, bytes.as_bytes())
 }
 #[tokio::test]
+async fn shell_only_requires_the_finished_foreground_and_matching_live_footer() {
+    use crate::detect::{AgentDetection, AgentState};
+    let idle = AgentDetection {
+        state: AgentState::Idle,
+        skip_state_update: false,
+        visible_idle: true,
+        visible_blocker: false,
+        visible_working: false,
+    };
+    let done = "✻ Worked for 3s · done 20:12 · 1 shell still running";
+    let footer = "⏵⏵ bypass permissions on · 1 shell · ← for agents · ↓ to manage";
+    let frame = |summary: &str, body: &str, status: &str| {
+        let rt = screen(&format!(
+            "{summary}\r\n\r\n──────────\r\n❯ {body}\r\n──────────\r\n{status}\x1b[4;3H"
+        ));
+        rt.composer_observer()().unwrap()
+    };
+    let f = frame(done, "", footer);
+    assert!(background_only(&f, &idle, false));
+    assert!(background_only(
+        &frame(done, "typed", "1 shell · ↓ to manage"),
+        &idle,
+        false
+    ));
+    assert_eq!(
+        inspect(&frame(done, "typed", footer), "cc101", None),
+        Composer::Draft
+    );
+    let staged = screen(&format!("{done}\r\n\r\n──────────\r\n❯\u{a0}typed\r\n──────────\r\n⏵⏵ bypass permissions on · 1 shell\x1b[4;8H"))
+        .composer_observer()().unwrap();
+    assert!(!background_only(&staged, &idle, false));
+    assert!(background_only(&staged, &idle, true));
+    assert!(matches_paste(&staged, "cc101", "typed", false));
+    assert!(!matches_paste(&staged, "cc101", "different", false));
+    assert!(!background_only(
+        &frame(done, "typed", "1 shell · esc to interrupt"),
+        &idle,
+        true
+    ));
+    for state in [
+        AgentDetection {
+            visible_working: true,
+            ..idle
+        },
+        AgentDetection {
+            visible_blocker: true,
+            ..idle
+        },
+        AgentDetection {
+            skip_state_update: true,
+            ..idle
+        },
+        AgentDetection {
+            state: AgentState::Working,
+            ..idle
+        },
+    ] {
+        assert!(!background_only(&f, &state, false));
+        assert!(!background_only(&staged, &state, true));
+    }
+    for status in [
+        "1 shell · ↓ to manage · esc to interrupt",
+        "1 shell · ↓ to manage · enter to confirm",
+        "2 shells · ↓ to manage",
+        "1 shell · ↑/↓ select · ↓ to manage",
+        "11% until auto-compact",
+    ] {
+        assert!(!background_only(&frame(done, "", status), &idle, false));
+    }
+    for header in [
+        "✻ Working…",
+        "✻ Compacting conversation…",
+        "1 shell still running",
+    ] {
+        assert!(!background_only(&frame(header, "", footer), &idle, false));
+    }
+    let reminder = frame("previous image", "", "11% until auto-compact");
+    assert_eq!(inspect(&reminder, "cc101", None), Composer::Empty);
+}
+
+#[tokio::test]
 async fn conversation_about_shortcuts_is_not_an_active_menu() {
     for (source, marker) in [("cc101", "❯"), ("codex", "›"), ("pi", "")] {
         let intro = "Example: esc to cancel / tab to accept / enter to select\r\n";

@@ -278,6 +278,91 @@ export function chatCases(test, { ready, atEnd }) {
     assert.ok(await page.locator('#send').isVisible());
   });
 
+  test('停止：有结果之前不发送、字留着；离开又回来也一样；没开始回答就停的说明文字退回了终端', async ({ page, shot }) => {
+    await run(page);
+    await page.evaluate(() => { demo.flags.stopLag = 5000; demo.flags.stopReason = 'text_returned'; });
+    const before = (await log(page, 'written')).length;
+    await page.click('#stop');
+    await page.waitForFunction(() => demo.records.get('t1').session.state === 'idle');
+    await page.locator('#stop[aria-label=正在停止]:disabled').waitFor();
+    assert.equal(await page.getAttribute('#input', 'placeholder'), '正在停止，停下后再发');
+    await page.fill('#input', '停下后再说');
+    await page.press('#input', 'Enter');
+    await shot('停止中');
+    await go(page, 's4', '导出');
+    assert.equal(await page.getAttribute('#input', 'placeholder'), '继续对话', '别的会话不受影响');
+    await tide(page);
+    await page.locator('#stop[aria-label=正在停止]:disabled').waitFor();
+    await page.press('#input', 'Enter');
+    assert.equal(await page.inputValue('#input'), '停下后再说');
+    await page.locator('#send:enabled').waitFor();
+    assert.ok(await page.locator('#stop').isHidden());
+    assert.equal((await log(page, 'written')).length, before, '停下前没有发');
+    await page.evaluate(() => { demo.flags.stopLag = 0; });
+    await page.press('#input', 'Enter');
+    await page.locator('.msg.user', { hasText: '停下后再说' }).waitFor();
+    await page.waitForFunction((n) => demo.log.filter(([k]) => k === 'written').length === n, before + 1);
+    await page.locator('#stop:enabled').waitFor();
+    await page.click('#stop');
+    await page.locator('#dockNote', { hasText: '刚发的话退回了终端输入框' }).getByText('打开终端').waitFor();
+    await shot('没开始回答就停');
+  });
+
+  test('以为还在运行而选了排队，后台直接写入：当成已发，不标排队', async ({ page }) => {
+    await run(page);
+    await page.evaluate(() => { demo.flags.delivery = 'written'; });
+    await page.fill('#input', '其实已经空闲');
+    assert.equal(await page.getAttribute('#send', 'aria-label'), '排队');
+    await page.evaluate(() => { window.saw = []; new MutationObserver(() => { const t = document.querySelector('.queue-row')?.innerText; if (t) saw.push(t); }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+    await page.press('#input', 'Enter');
+    await page.locator('.msg.user', { hasText: '其实已经空闲' }).waitFor();
+    assert.equal(await page.locator('.queue-row').count(), 0);
+    assert.ok((await page.evaluate(() => saw)).every((t) => !t.includes('排队中')), '等结果时只写正在发送');
+    await page.evaluate(() => { demo.flags.delivery = 'queued'; });
+    await page.fill('#input', '这条真的排队');
+    await page.press('#input', 'Enter');
+    await page.locator('.queue-row', { hasText: '这条真的排队' }).getByText('排队中').waitFor();
+  });
+
+  test('ccN 只剩后台命令在跑：带图直接发，不排队不插话；真在回答就退回；前面有排队的或别的来源照旧拦下', async ({ page, shot }) => {
+    await run(page);
+    const as = (source, queue = []) => page.evaluate(async ([v, q]) => { const { store } = await import('app/js/store.js'); demo.records.get('t1').session.source = v; store.update({ id: 't1', source: v }); demo.patch('t1', { queue: q }); }, [source, queue]);
+    const attach = (text) => page.evaluate(async (t) => { const { draftOf } = await import('app/js/chat/drafts.js'); draftOf('t1').files.push({ id: `f${Math.random()}`, name: '图.png', mime: 'image/png', size: 9 }); const box = document.querySelector('#input'); box.value = t; box.dispatchEvent(new InputEvent('input', { bubbles: true })); }, text);
+    await as('cc60');
+    await attach('看这张图');
+    assert.equal(await page.getAttribute('#send', 'aria-label'), '发送');
+    assert.ok(await page.locator('#sendHow').isHidden());
+    // 真在回答：退回来，图和字都在，不给排队和插话。
+    await page.press('#input', 'Enter');
+    const note = page.locator('#dockNote', { hasText: '带附件的消息不能排队或插话，已退回输入框' });
+    await note.waitFor();
+    assert.equal(await note.locator('.do button').count(), 0);
+    assert.equal(await page.inputValue('#input'), '看这张图');
+    assert.equal(await page.locator('.thumb, .file').count() > 0, true);
+    await shot('真在回答时发图');
+    // 前面有排队的：不插队，不发出去。
+    await as('cc60', [{ id: 'q1', text: '先来的', attachments: 0, delivery: 'queue', removable: true }]);
+    const sends = () => page.evaluate(() => demo.log.filter(([n]) => n === 'send' || n === 'written').length);
+    const had = await sends();
+    await page.press('#input', 'Enter');
+    await page.getByText('等它这一轮结束再发。内容留在输入框里').waitFor();
+    // 别的来源照旧。
+    for (const other of ['pi', 'codex']) {
+      await as(other);
+      assert.equal(await page.getAttribute('#send', 'aria-label'), '排队');
+      await page.press('#input', 'Enter');
+      await page.getByText('等它这一轮结束再发。内容留在输入框里').waitFor();
+    }
+    assert.equal(await sends(), had);
+    // 其实空闲：直接写入。
+    await as('cc60');
+    await page.evaluate(() => { demo.flags.delivery = 'written'; });
+    await page.press('#input', 'Enter');
+    await page.locator('.msg.user', { hasText: '看这张图' }).waitFor();
+    assert.equal(await page.inputValue('#input'), '');
+    assert.equal(await page.locator('.queue-row').count(), 0);
+  });
+
   test('运行中：发送方式可以换并记住；只支持一种时没有选择', async ({ page }) => {
     await run(page);
     await page.fill('#input', 'x');
@@ -356,6 +441,35 @@ export function chatCases(test, { ready, atEnd }) {
     assert.ok(await page.locator('#rows .msg').count() > 0);
   });
 
+  test('按了发送却发不出去时说一声，原因过去自动收起，不补发', async ({ page }) => {
+    await tide(page);
+    const note = page.locator('#dockNote');
+    // 会话正在重读。
+    await page.evaluate(() => { demo.flags.openLag = 700; demo.emit('session.reset', { sessionId: 't1' }); });
+    await page.fill('#input', '第一句');
+    await page.press('#input', 'Enter');
+    await note.getByText('正在核对会话，好了再发').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#dockNote').textContent);
+    assert.equal(await page.inputValue('#input'), '第一句');
+    assert.equal((await log(page, 'written')).length, 0);
+    // 上一条还没有结果。
+    await page.evaluate(() => { demo.flags.refuse = { code: 'busy', lag: 700 }; });
+    await page.press('#input', 'Enter');
+    await page.fill('#input', '第二句');
+    await page.press('#input', 'Enter');
+    await note.getByText('上一条还在发送').waitFor();
+    await note.getByText('现在还不能发送').waitFor();
+    assert.equal((await log(page, 'refused')).length, 1);
+    assert.match(await page.inputValue('#input'), /第二句/);
+    // 正在运行，又不支持排队和插话。
+    await page.evaluate(() => { const r = demo.records.get('t1'); demo.patch('t1', { state: 'running', controls: { ...r.controls, can: { stop: true } } }); });
+    await page.press('#input', 'Enter');
+    await note.getByText('等它做完再发').waitFor();
+    await page.evaluate(() => demo.patch('t1', { state: 'idle' }));
+    await page.waitForFunction(() => !document.querySelector('#dockNote').textContent);
+    assert.equal((await log(page, 'written')).length, 0);
+  });
+
   test('中断和回退：中断是一行小字，被退掉的内容整段消失', async ({ page, shot }) => {
     await tide(page);
     const ask = async (text) => { await page.fill('#input', text); await page.press('#input', 'Enter'); await page.locator('.msg.user', { hasText: text }).waitFor(); await page.locator('#stop').waitFor(); await page.evaluate(() => demo.interrupt('t1')); await page.locator('#stop').waitFor({ state: 'hidden' }); };
@@ -384,6 +498,26 @@ export function chatCases(test, { ready, atEnd }) {
     await page.evaluate(() => { const m = demo.records.get('t1').messages; demo.rewind('t1', m.find((x) => x.blocks.some((b) => b.text === '先查甲站')).id); });
     await tide(page);
     assert.equal(await page.locator('.msg.user', { hasText: '先查甲站' }).count(), 0);
+    await ask('先查甲站');
+    // 发出后宿主才发现前面回退过，整份重读：本地那条还没换成正式的，正式记录也不带点击编号，要认出是同一句，只显示一条。
+    await page.evaluate(() => { demo.flags.delivery = 'written'; });
+    for (const whole of [false, true]) {
+      const text = whole ? '从头重来' : '换个问法';
+      await page.fill('#input', text); await page.press('#input', 'Enter');
+      const mine = page.locator('.msg.user', { hasText: text });
+      await mine.waitFor();
+      await page.waitForFunction(async () => !(await import('app/js/chat/transcript.js')).Transcript.of('t1').sending);
+      await page.evaluate(([all, t]) => {
+        const list = demo.records.get('t1').messages;
+        const cut = all ? 0 : list.findIndex((m) => m.blocks.some((b) => b.text === '先查甲站'));
+        list.splice(cut, list.length, { id: `formal-${all}`, role: 'user', state: 'done', ts: Date.now(), blocks: [{ id: 'p', type: 'plain', text: t }] }, { id: `gone-${all}`, role: 'assistant', state: 'done', blocks: [] });
+        demo.rewind('t1', `gone-${all}`);
+      }, [whole, text]);
+      await page.locator(`.msg.user[data-id=formal-${whole}]`).waitFor();
+      await page.waitForTimeout(200);
+      assert.equal(await mine.count(), 1, whole ? '前面全退掉了' : '退掉了一段');
+      assert.equal(await page.locator('.msg.user', { hasText: '先查甲站' }).count(), 0);
+    }
   });
 
   test('发不出去：每种原因都说清楚并给下一步', async ({ page, shot }) => {
@@ -393,15 +527,33 @@ export function chatCases(test, { ready, atEnd }) {
       ['agent_working', '正在处理上一件事', ['排队发送', '立即插话']], ['terminal_draft', '终端里还有一段没发的内容', ['去终端看', '清空并发送']],
       ['composer_unrecognized', '没找到终端里的输入框', ['去终端看', '重试']], ['screen_changing', '画面一直在变', ['重试', '去终端看']],
       ['status_unknown', '看不出它现在是空闲还是在运行', ['重试', '去终端看']], ['busy', '现在还不能发送', ['去终端看', '重试']],
+      ['blocked', '它在等你确认', ['打开终端']], ['binding_stale', '会话记录刚刚变过', ['重新读取', '去终端看']],
+      ['unsupported_type', '收不了这种附件', []], ['unsupported', '不能在这里发', ['去终端看']],
     ]) {
       await refuse(code);
       const text = await page.innerText('#dockNote');
       assert.ok(text.includes(title), text);
       assert.doesNotMatch(text, /正在忙/);
+      assert.match(text, /没有发出/, code);
       assert.deepEqual(await page.locator('#dockNote .do button').allInnerTexts(), buttons);
       assert.equal(await page.inputValue('#input'), '继续', '文字还在');
       await page.click('[data-do=note-close]');
     }
+    // 重新读取只核对记录，不替用户再发。
+    const sends = (await log(page, 'refused')).length;
+    await refuse('binding_stale');
+    await page.click('#dockNote [data-do=retry]');
+    await page.locator('#dockNote .say').waitFor({ state: 'detached' });
+    assert.equal(await page.inputValue('#input'), '继续');
+    assert.equal((await log(page, 'refused')).length, sends + 1);
+    assert.equal((await log(page, 'written')).length, 0);
+    // 不能清的草稿只给去终端。
+    await page.locator('#send:enabled').waitFor();
+    await page.evaluate(() => { demo.flags.refuse = { code: 'terminal_draft' }; });
+    await page.press('#input', 'Enter');
+    await page.getByText('到终端发掉或删掉它').waitFor();
+    assert.deepEqual(await page.locator('#dockNote .do button').allInnerTexts(), ['去终端看']);
+    await page.click('[data-do=note-close]');
     await refuse('terminal_draft');
     await shot('A5 终端里有草稿');
     await page.click('[data-do=clear-send]');
@@ -514,7 +666,7 @@ export function chatCases(test, { ready, atEnd }) {
     await page.fill('#input', '没有回音');
     await page.press('#input', 'Enter');
     const mute = page.locator('.msg.user', { hasText: '没有回音' });
-    await mute.getByText('不确定是否发出').waitFor();
+    await mute.getByText('未确认是否发出').waitFor();
     await page.fill('#input', '下一句');
     await page.locator('#send:enabled').waitFor();
     assert.equal(await page.evaluate(() => demo.log.filter(([k]) => k === 'mute').length), 1);
@@ -524,7 +676,7 @@ export function chatCases(test, { ready, atEnd }) {
   const real = (page, id, text, role = 'user', images = 0) => page.evaluate(([i, t, r, n]) => demo.patch('t1', { ops: [{ op: 'upsert', message: { id: i, role: r, state: 'done', blocks: [...Array.from({ length: n }, (_, k) => ({ id: `g${k}`, type: 'image', name: '图' })), r === 'user' ? { id: 'p', type: 'plain', text: t } : { id: 'x', type: 'text', md: t }] } }] }), [id, text, role, images]);
   const order = (page) => page.evaluate(async () => (await import('app/js/chat/transcript.js')).Transcript.of('t1').messages.map((m) => m.blocks.map((b) => b.text || b.md || '').join('')).slice(-4));
   const away = async (page) => { await page.click('#bar [data-id=term]'); await page.locator('#term').waitFor(); await page.click('#bar [data-id=chat]'); await page.locator('#input:enabled').waitFor(); };
-  const unsureOne = async (page, text) => { await page.evaluate(() => { demo.flags.delivery = 'uncertain'; }); await page.fill('#input', text); await page.press('#input', 'Enter'); await page.locator('.msg.user', { hasText: text }).getByText('不确定是否发出').waitFor(); };
+  const unsureOne = async (page, text) => { await page.evaluate(() => { demo.flags.delivery = 'uncertain'; }); await page.fill('#input', text); await page.press('#input', 'Enter'); await page.locator('.msg.user', { hasText: text }).getByText('未确认是否发出').waitFor(); };
 
   test('不确定的消息 1：留在发送时的位置，后来的排在下面；有了新消息就变灰', async ({ page, shot }) => {
     await go(page, 't1', '缺测'); await idle(page, 't1');
@@ -585,7 +737,7 @@ export function chatCases(test, { ready, atEnd }) {
     // 超时说不准，不能当成没发出。
     await page.evaluate(() => { demo.flags.delivery = null; demo.flags.refuse = { code: 'timeout' }; });
     await page.fill('#input', '丙'); await page.press('#input', 'Enter');
-    await page.locator('.msg.user', { hasText: '丙' }).getByText('不确定是否发出').waitFor();
+    await page.locator('.msg.user', { hasText: '丙' }).getByText('未确认是否发出').waitFor();
     assert.equal(await page.inputValue('#input'), '');
   });
 
@@ -845,7 +997,7 @@ export function chatCases(test, { ready, atEnd }) {
     assert.equal((await log(page, 'send')).length, 1);
     await page.fill('#input', '普通消息');
     await page.keyboard.press('Enter');
-    await page.getByText('不确定是否发出，请到终端看一下').waitFor();
+    await page.getByText('未确认是否发出，文字可能还在终端输入框。打开终端核对，不要重复发送').waitFor();
   });
 
   test('命令 1：要先说清楚的，发送时才问；取消不丢字，同意只管这一次', async ({ page, shot }) => {

@@ -305,7 +305,7 @@ export class Transcript {
         const rows = [...fresh, ...this.messages.filter((m) => !m.local)];
         const local = this.messages.filter((m) => m.local);
         // 翻到了发送时的位置，才知道它后面有没有同一条。
-        if (local.some((m) => unsure(m) && fresh.some((r) => r.id === m.after))) this.matchEchoes(rows);
+        if (local.some((m) => unsure(m) && fresh.some((r) => r.id === m.after || m.trail?.includes(r.id)))) this.matchEchoes(rows);
         this.arrange(rows, local.filter((m) => !m.merged));
       });
     } catch (err) {
@@ -393,6 +393,16 @@ export class Transcript {
     if (old) { message.clientId ||= old.clientId; useShots(message, old.shots); }
   }
 
+  /** 发送时最后一条已知记录现在排第几，它后面才可能是这一句。回退会删掉那一条，就看再前面的；都不在了，读到了整份记录才按时间认。定不了返回 undefined。 */
+  tailOf(m, rows) {
+    if (!m.after) return -1;
+    for (const id of m.trail || [m.after]) { const at = rows.findIndex((r) => r.id === id); if (at >= 0) return at; }
+    const since = m.draft?.sent?.at;
+    if (this.before || !since) return undefined;
+    const at = rows.findIndex((r) => r.ts >= since - SKEW);
+    return at < 0 ? undefined : at - 1;
+  }
+
   // 来源的记录不带点击编号，只能按发送的先后认：图片数和原文都一样才算，一条正式记录只认一条。
   // 只看发送时最后一条已知记录之后的内容，更早的同文消息不算。
   // 说不准有没有发出去的一直留意着：用户可能在终端里自己发了，之后见到同一条就合并，不再提示。
@@ -401,8 +411,8 @@ export class Transcript {
     const first = initial && rows.find((r) => r.role === 'user');
     if (first && same(said(first), said(initial))) useShots(first, shotsOf(initial));
     const waiting = this.messages.filter((m) => m.local && !m.merged && (!m.checked || unsure(m)))
-      .map((m) => ({ m, said: said(m), tail: append || !m.after ? -1 : rows.findIndex((r) => r.id === m.after) }))
-      .filter((w) => append || !w.m.after || w.tail >= 0);
+      .map((m) => ({ m, said: said(m), tail: append ? -1 : this.tailOf(m, rows) }))
+      .filter((w) => w.tail !== undefined);
     let from = 0;
     rows.forEach((row, at) => {
       if (row.role !== 'user') return;
@@ -442,7 +452,7 @@ export class Transcript {
 
   /** how：{delivery?, clearDraft?, command?}。排队和插话的消息先放在排队列表里，进入对话后才算一条消息。 */
   async submit(text, attachments, draft, resuming, { delivery, clearDraft, command } = {}) {
-    if (this.sending || !this.binding) { giveBack(this.id, draft); this.listener?.deliveryChanged(true); return; }
+    if (this.sending || !this.binding) { const alone = giveBack(this.id, draft); if (!this.sending) this.failure = { code: 'not_ready', alone }; this.listener?.deliveryChanged(true); return; }
     let clientId = clickId();
     const { suggestion } = this;
     const message = {

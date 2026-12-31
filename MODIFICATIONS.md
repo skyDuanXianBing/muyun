@@ -139,6 +139,7 @@ Muyun is based on the herdr commit above. The files below were modified or added
 - `src/app/api/history/delivery/control.rs`
 - `src/app/api/history/delivery/draft.rs`
 - `src/app/api/history/delivery/editor.rs`
+- `src/app/api/history/delivery/editor/background.rs`
 - `src/app/api/history/delivery/editor/paste.rs`
 - `src/app/api/history/delivery/editor/paste_tests.rs`
 - `src/app/api/history/delivery/editor/recap.rs`
