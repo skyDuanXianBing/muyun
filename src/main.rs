@@ -573,6 +573,7 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     if args.len() == 2 && args[1] == "desktop-reader" {
+        logging::init_reader_logging();
         return history::reader::run();
     }
     finish_cli(cli::maybe_run(&args))?;

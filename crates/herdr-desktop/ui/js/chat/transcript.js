@@ -13,12 +13,14 @@ export const clickId = () => Array.from(crypto.getRandomValues(new Uint8Array(16
 const PAGE = 60;
 const QUEUE_MAX = 8; // 后台每个会话最多排这么多
 const KEEP = 6;
-/** 毫秒。seen：多久没在对话里看到就提醒；reply：宿主一直不回话时最多等多久。都不自动重发。turn：刚发出去，最多等多久它才开始。bind：刚切回来就点了按钮，最多等会话核对多久。 */
-export const WAIT = { seen: 30000, reply: 90000, turn: 10000, bind: 8000 };
+/** 毫秒。seen：多久没在对话里看到就提醒；reply：宿主一直不回话时最多等多久。都不自动重发。turn：刚发出去，最多等多久它才开始。bind：刚切回来就点了按钮，最多等会话核对多久。prove：临时行多久没对上正式记录就说明原因。 */
+export const WAIT = { seen: 30000, reply: 90000, turn: 10000, bind: 8000, prove: 10000 };
 const store = new Map();
 const reopening = new Set();
 // 刚结束时，运行索引先删、历史索引后补。重开时顺序相反。只在这段交接中重试读取。
 const TEMPORARY = new Set(['not_found', 'unavailable', 'binding_stale', 'history_stale', 'history_unavailable', 'container_unavailable']);
+/** 临时行还没有正式记录时，宿主只会回这两种。 */
+export const UNPROVEN = new Set(['first_message', 'record_unmatched']);
 const MAYBE = new Set(['duplicate_request', 'internal', 'timeout']); // 这几种说不准有没有发出去，其余的错误都是明确没发
 const TRAIL = 8;
 const LOOK = 10; // 核对时最多往前翻几页
@@ -56,6 +58,7 @@ export class Transcript {
   static launching(id, text, files = [], provisional = true) {
     const t = Transcript.of(id);
     t.starting = provisional;
+    if (provisional) t.awaitProof(); else t.proven();
     t.firstRead = Boolean(text || files.length);
     t.status = 'ready';
     t.error = null;
@@ -86,6 +89,26 @@ export class Transcript {
 
   get reopening() { return reopening.has(this.id); }
 
+  /** 只有编号还是临时的、又没有证据说明它是空会话时，才需要等。 */
+  get unverified() { const row = app.session(this.id); return Boolean(row?.provisional && !row.firstPrompt && !this.terminalDraft); }
+
+  /** 从牧云新建的，等它换成正式编号。到点还没换就说明原因，不一直转；之后真换了照样恢复。 */
+  awaitProof() {
+    this.proven();
+    this.proofTimer = setTimeout(() => { this.unproven = Boolean(this.starting); this.listener?.onState(); }, WAIT.prove);
+  }
+
+  proven() { clearTimeout(this.proofTimer); this.unproven = false; this.proveUntil = 0; }
+
+  /** 用户点了重试。临时行重新等正式绑定，不拿别的记录顶替，也不重发任何内容。 */
+  retry() {
+    this.proven();
+    if (!this.starting) return this.restart();
+    this.awaitProof();
+    call('session.open', { sessionId: this.id, limit: 1 }).catch(() => {}); // 只请后台重新核对，结果以改名通知为准
+    return this.listener?.onState();
+  }
+
   async readPage(ticket) {
     let delay = 150;
     for (;;) {
@@ -95,6 +118,11 @@ export class Transcript {
         if (this.firstRead && page.session?.id === this.id && !page.messages.some((m) => m.role === 'user')) throw { code: 'not_found' };
         return page;
       } catch (err) {
+        if (UNPROVEN.has(err.code) && this.unverified && Date.now() < this.proveUntil) {
+          await new Promise((resolve) => setTimeout(resolve, this.proveUntil - Date.now()));
+          if (this.ticket !== ticket || !this.listener) return;
+          continue;
+        }
         if (!TEMPORARY.has(err.code) || !this.readUntil || Date.now() >= this.readUntil) throw err;
         const left = this.readUntil - Date.now();
         await new Promise((resolve) => setTimeout(resolve, Math.min(delay, left)));
@@ -134,6 +162,7 @@ export class Transcript {
     if (this.status !== 'ready' || this.historyRead) this.status = 'loading';
     if (this.status === 'loading' || this.firstRead) listener.onState();
     if (this.reopening) return;
+    if (this.unverified) this.proveUntil ||= Date.now() + WAIT.prove;
     let slow, timeout;
     try {
       const read = this.readPage(ticket);
@@ -344,8 +373,9 @@ export class Transcript {
           this.byId.set(message.id, message);
         });
       }
-      // 答得太快，没赶上看到“运行中”：这一轮的回答已经写完，也算结束。
-      if (this.turn && message.role === 'assistant' && message.state === 'done' && this.messages.findLastIndex((m) => m.role === 'user') < this.messages.findIndex((m) => m.id === message.id)) this.turnSeen();
+      // 答得太快，没赶上看到“运行中”：这一轮的回答已经写完，或者被中断，也算结束。
+      const over = message.role === 'assistant' ? message.state === 'done' : message.blocks.some((b) => b.type === 'interrupted');
+      if (this.turn && over && this.messages.findLastIndex((m) => m.role === 'user') < this.messages.findIndex((m) => m.id === message.id)) this.turnSeen();
     }
   }
 
@@ -518,6 +548,7 @@ export function renameTranscript(from, to) {
   t.id = to;
   t.terminalDraft = false;
   t.starting = false;
+  t.proven();
   store.set(to, t);
   if (t.listener) t.restart();
 }

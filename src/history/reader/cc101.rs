@@ -118,6 +118,10 @@ pub(super) fn apply(
             }
             out.retry_succeeded();
         }
+        if user && interruption(&row) {
+            out.interrupted(&id, ms(&row["timestamp"]));
+            continue;
+        }
         let meta = row["isMeta"] == true;
         out.begin(&id, user, ms(&row["timestamp"]));
         if !meta {
@@ -176,6 +180,25 @@ pub(super) fn apply(
     Ok(())
 }
 
+/// Claude Code stores its own stop marker as a user row. Typed prompts are
+/// `recorded` (or carry no source), so the same words from a person stay a
+/// message. A row without provenance is never guessed from its text.
+fn interruption(row: &Value) -> bool {
+    row["rowSource"] == "harness"
+        && row["isMeta"] != true
+        && row["message"]["content"].as_array().is_some_and(|parts| {
+            parts.len() == 1
+                && parts[0]["type"] == "text"
+                && matches!(
+                    parts[0]["text"].as_str(),
+                    Some(
+                        "[Request interrupted by user]"
+                            | "[Request interrupted by user for tool use]"
+                    )
+                )
+        })
+}
+
 fn project_user(out: &mut Timeline, mut s: &str) {
     while let Some(rest) = s.strip_prefix("@/ccbt/clipboard/muyun-") {
         let (line, tail) = rest.split_once('\n').unwrap_or((rest, ""));
@@ -207,9 +230,9 @@ fn only_owned_bridge_lines_are_displayed_as_attachments() {
     assert_eq!(out.rows[0]["blocks"][1]["text"], keep);
 }
 
-#[test]
-fn claude_record_boundaries() {
-    let rec = Record {
+#[cfg(test)]
+fn fixture() -> Record {
+    Record {
         identity: super::Identity {
             id: "fake".into(),
             account: "test".into(),
@@ -220,7 +243,77 @@ fn claude_record_boundaries() {
         title: String::new(),
         title_pending: false,
         updated_ms: 0,
+    }
+}
+
+#[test]
+fn only_harness_stop_markers_become_interruptions() {
+    let rec = fixture();
+    let plain = "[Request interrupted by user]";
+    let tool = "[Request interrupted by user for tool use]";
+    let row = |uuid: &str, source: Value, content: Value| {
+        let mut row = json!({"type":"user","uuid":uuid,"sessionId":"fake","cwd":"/fixture","message":{"content":content}});
+        if !source.is_null() {
+            row["rowSource"] = source;
+        }
+        format!("{row}\n")
     };
+    let part = |s: &str| json!([{"type":"text","text":s}]);
+    let reply = |uuid: &str| {
+        format!(
+            "{}\n",
+            json!({"type":"assistant","uuid":uuid,"sessionId":"fake","message":{"content":"reply"}})
+        )
+    };
+    let shape = |out: &Timeline| {
+        out.rows
+            .iter()
+            .map(|r| format!("{}:{}", r["role"], r["blocks"][0]["type"]).replace('"', ""))
+            .collect::<Vec<_>>()
+    };
+    let system = "system:interrupted";
+    // Reading history.
+    let old = [
+        row("1", "recorded".into(), json!("go")),
+        reply("2"),
+        row("3", "harness".into(), part(tool)),
+        row("4", "harness".into(), part(plain)),
+    ]
+    .concat();
+    let mut out = decode(old.as_bytes(), &rec).unwrap();
+    assert_eq!(
+        shape(&out),
+        ["user:plain", "assistant:text", system, system]
+    );
+    assert!(!out.rows[2].to_string().contains("Request"));
+    assert!(out.answer.is_none());
+    // The same window while it is open. A later reply is a new message.
+    let live = [reply("5"), row("6", "harness".into(), part(plain))].concat();
+    append(&mut out, live.as_bytes(), &rec, 4096).unwrap();
+    assert_eq!(shape(&out)[4..], ["assistant:text", system]);
+    append(&mut out, live.as_bytes(), &rec, 8192).unwrap();
+    assert_eq!(out.rows.len(), 6);
+    // Typed, quoted, combined or unattributed text is never rewritten.
+    let typed = [
+        row("a", "recorded".into(), json!(plain)),
+        row("b", "recorded".into(), part(tool)),
+        row("c", Value::Null, part(plain)),
+        row("d", "harness".into(), part(&format!("why {plain}?"))),
+        row(
+            "e",
+            "harness".into(),
+            json!([{"type":"text","text":plain},{"type":"text","text":"more"}]),
+        ),
+    ]
+    .concat();
+    let out = decode(typed.as_bytes(), &rec).unwrap();
+    assert_eq!(shape(&out), ["user:plain"; 5]);
+    assert_eq!(out.rows[0]["blocks"][0]["text"], plain);
+}
+
+#[test]
+fn claude_record_boundaries() {
+    let rec = fixture();
     let raw = concat!(
         r#"{"type":"user","uuid":"a","cwd":"/fixture","sessionId":"fake","message":{"content":"hello"}}"#,
         "\n",

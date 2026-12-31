@@ -9,6 +9,22 @@ use tracing_subscriber::EnvFilter;
 const DEFAULT_MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const DEFAULT_RETAINED_LOG_FILES: usize = 0;
 
+pub(crate) fn init_reader_logging() {
+    // The reader handles private transcripts. Enable only fixed-code binding diagnostics.
+    if let Ok(writer) = RotatingFileMakeWriter::new(
+        crate::session::data_dir(),
+        "herdr-reader.log",
+        DEFAULT_MAX_LOG_BYTES,
+        DEFAULT_RETAINED_LOG_FILES,
+    ) {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::new("off,cc_binding=warn"))
+            .with_writer(writer)
+            .with_ansi(false)
+            .try_init();
+    }
+}
+
 pub(crate) fn init_file_logging(file_name: &str) {
     let Ok(make_writer) = RotatingFileMakeWriter::new(
         crate::session::data_dir(),

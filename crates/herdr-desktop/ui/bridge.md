@@ -237,7 +237,7 @@ Prompt {
 ### 消息与内容块
 
 ```ts
-Message { id, role: "user" | "assistant", ts?, clientId?,
+Message { id, role: "user" | "assistant" | "system", ts?, clientId?,
           state: "done" | "streaming",
           point?: string,                             // 〔3〕来源里的位置，见“消息操作”
           blocks: Block[] }
@@ -250,6 +250,7 @@ Block =
   { id, type: "files",  files: Change[] }
   { id, type: "ask",    what?, why?, detail?, choices? } // 等待确认
   { id, type: "notice", text }                        // 一行灰字
+  { type: "interrupted" }                             // 只放在 role:"system" 里，显示一行灰字“已中断”
   { id, type: "error",  kind?, detail?, resetsAt? }   // 来源这一轮报的错，见下
   { id, type: "unknown" }                             // 认不出的内容，不要丢掉也不要猜
 
@@ -266,6 +267,8 @@ Change { path, added, removed, diff? }                // diff 是统一差异文
   `overloaded` 服务太忙、`model` 模型用不了、`context` 对话太长。中文说明由页面写。`detail` 是来源的原文，最多 4 KB，默认收起；
   宿主先去掉请求编号、密钥、地址和个人目录，页面会再挡一遍。`resetsAt` 是来源明确给出的恢复时间，毫秒。
   来源自己还在重试的不要给，等它放弃了再给。重发由页面用普通的 `session.send` 发一条新消息，只在最后一轮出错、会话空闲时出现。
+- **中断**：来源自己写进记录的中断标记（如 `[Request interrupted by user]`）不是用户说的话，用 `role:"system"`、`blocks:[{type:"interrupted"}]` 给出，不给原文。只认来源字段能证明是它自己写的，用户打的同样文字仍是普通消息。
+- **回退**：被退掉的内容用 `session.reset` 让页面整段重读，`session.open` 只返回还在的消息。
 - `ask` 没有可靠依据时可以只给 `{id, type}`。确认处理完后，用 `upsert` 把这一块去掉或换成 `notice`。
 - 页面对 `ask` 只显示一个按钮“去终端确认”。能在聊天里回答的确认用上面的 `Prompt`；`ask.choices` 不再使用。
 
@@ -560,7 +563,7 @@ Result { failed?: [{ path, code }] }  // 没有 failed 就是全部成功
 - `session.create` 只创建一个新后台标签；客户端不提供启动命令或 cwd。纯文字第一句作为启动参数，不能再次调用 `session.send`。临时编号带 `starting: true` 时保留首句、允许打开终端，等 `session.renamed` 后才读正式记录。若创建期间临时行重新出现，之前的改名映射失效；只接同一项目、来源和仍在运行的正式行。三种来源的新建首句（包括纯文字）已交给终端后，临时读不到记录或只读到空页时保留原消息，最多自动重读 8 秒；仍未拿到时只给“重新读取”，不允许据此再发。明确失败恢复草稿，`start_unknown` 先核对不重发。
 - `session.open` 只读，不启动 agent、不改变任何客户端的焦点。它返回最近的 `limit` 条消息（从旧到新），
   并开始推送 `session.patch`；`session.close` 停止推送。同一时间页面只打开一个会话。
-- `canSubmit` 是打开记录时复查的能力。Codex 临时行仅有确切空线程证据 `firstPrompt:true` 时返回 `first_message`，提示“第一句请在终端里发，之后就能在这里聊”；没有证明时返回 `record_unmatched`，说明“暂时对不上这个会话的记录”，提供重试和打开终端。重试只重新请求读端核实，正式改名后再读取。其他来源临时行仍用 `first_message`。临时编号不能发送，终端可另用仅终端绑定，附着前核对当前快照。
+- `canSubmit` 是打开记录时复查的能力。Codex 临时行仅有确切空线程证据 `firstPrompt:true` 时返回 `first_message`，提示“第一句请在终端里发，之后就能在这里聊”；没有证明时返回 `record_unmatched`，页面等约 10 秒仍未改名，才说明“无法核实这个会话的记录”，提供重试和打开终端。重试只重新请求读端核实，正式改名后再读取。其他来源临时行仍用 `first_message`，没有 `firstPrompt:true` 时页面同样按未核实处理。临时编号不能发送，终端可另用仅终端绑定，附着前核对当前快照。
 - `before` 是继续往前翻的游标，没有就表示到头了。
 - 历史会话点开即可打字，状态行和发送键不靠占位文字。核对中按发送只登记一次，允许取消；超过 3 秒说明正在等后台，8 秒未回或读取失败时保稿并给重试。不消费旧回执，换页、修改原稿或重试不继承尚未交给宿主的点击。
 - 仅本窗本页已核实关闭的同号 ccN，5 分钟内历史读不到时可返回 `resumeOnly:true`。保留刚关闭的左栏入口，页面只展示本窗缓存；此时 binding 是本次视图的恢复凭据，不是运行中绑定，也没有订阅和读写终端的权利。只有明确发送才恢复，和“重新打开”共用一次成功授权，过期不延长。无窗口的一般历史走相应账号的只读历史助手。

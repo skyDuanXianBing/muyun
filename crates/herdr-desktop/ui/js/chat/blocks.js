@@ -136,6 +136,7 @@ const MAKERS = {
 
   error: errorBlock,
   notice: (block) => element(`<div class="note-line">${esc(block.text)}</div>`),
+  interrupted: () => element('<div class="note-line">已中断</div>'),
   unknown: () => element('<div class="note-line">这里有一段暂时不能显示的内容，可在终端查看</div>'),
 };
 

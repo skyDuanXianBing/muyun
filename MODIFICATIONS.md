@@ -66,6 +66,7 @@ Muyun is based on the herdr commit above. The files below were modified or added
 - `src/detect/manifest.rs`
 - `src/detect/mod.rs`
 - `src/handoff_runtime.rs`
+- `src/logging.rs`
 - `src/main.rs`
 - `src/pane.rs`
 - `src/pane/terminal.rs`

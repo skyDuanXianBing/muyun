@@ -108,6 +108,99 @@ class Extraction(unittest.TestCase):
                 prompt('保留真实首句'))
             self.assertEqual(P['read_file'](fd, FILE, None, 1)['first'],'保留真实首句')
 
+    def test_decimal_markers_isolate_shared_volume_and_ignore_foreign_registry(self):
+        import hashlib
+        number = lambda sid: str(int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], 'big') % 10**12)
+        active = P['active_window']
+        with tempfile.TemporaryDirectory() as root:
+            data=Path(root,'volume','-sample')
+            data.mkdir(parents=True)
+            ids=[SID[:-1]+str(i) for i in range(1,6)]
+            for i,sid in enumerate(ids):
+                n=number(sid)
+                marker=Path(root,str(i),'s',n,'scratchpad')
+                marker.mkdir(parents=True)
+                path='/tmp/claude-1000/s/'+n+'/scratchpad'
+                first=row('user',cwd='/sample',isSidechain=False,message={'content':'1'})
+                env=row('attachment',attachment={'type':'environment','snapshot':{'scratchpadDirectory':path}})
+                (data/(sid+'.jsonl')).write_bytes((first+env).replace(SID.encode(),sid.encode()))
+            with P['directory'](data.parent) as projects, patch.dict(active.__globals__,registered_session=lambda:None):
+                for i,sid in enumerate(ids):
+                    with P['directory'](Path(root,str(i))) as tmp:
+                        key='-sample/'+sid+'.jsonl'
+                        for mode in ('running','live'):
+                            self.assertEqual(list(active(projects,tmp,dict(mode=mode,cwd='/sample'))),[key])
+                with P['directory'](Path(root,'0')) as tmp:
+                    (Path(root,'0','-sample',SID)).mkdir(parents=True)
+                    self.assertEqual(len(active(projects,tmp,dict(mode='live',cwd='/sample'))),1)
+                    (Path(root,'0','s',number(ids[1]),'scratchpad')).mkdir(parents=True)
+                    with self.assertRaises(ValueError):
+                        active(projects,tmp,dict(mode='live',cwd='/sample'))
+                    with patch.dict(active.__globals__,registered_session=lambda:ids[1]):
+                        self.assertEqual(list(active(projects,tmp,dict(mode='live',cwd='/sample'))),['-sample/'+ids[1]+'.jsonl'])
+                with P['directory'](Path(root,'1')) as tmp:
+                    (data/(ids[1]+'.jsonl')).write_bytes(first.replace(SID.encode(),ids[1].encode()))
+                    with self.assertRaises(ValueError):
+                        active(projects,tmp,dict(mode='live',cwd='/sample'))
+                    with patch.dict(active.__globals__,scratch_id=lambda _:number(ids[1])):
+                        with self.assertRaises(ValueError):
+                            active(projects,tmp,dict(mode='live',cwd='/sample'))
+
+    def test_resume_and_clear_without_registration_never_select_by_mtime(self):
+        active = P['active_window']
+        child = SID[:-1] + '2'
+        cwd = '/sample'
+        def record(sid, kind, **kw):
+            return row(kind, sessionId=sid, cwd=cwd, isSidechain=False, **kw)
+        def marker(sid):
+            n = P['scratch_id'](sid)
+            (tmp/'s'/n/'scratchpad').mkdir(parents=True)
+            return record(sid, 'attachment', attachment={'type': 'environment', 'snapshot': {
+                'scratchpadDirectory': '/tmp/claude-1000/s/'+n+'/scratchpad'}})
+        with tempfile.TemporaryDirectory() as root:
+            tmp = Path(root, 'tmp')
+            folder = Path(root, 'volume', '-sample')
+            folder.mkdir(parents=True)
+            parent_file = folder/FILE
+            parent_file.write_bytes(marker(SID) + record(SID, 'user', message={'content':'hi'}))
+            marker(SID[:-1]+'3')  # pre-resume scratchpad with no file
+            argv = [b'claude', b'--resume', SID.encode()]
+            with P['directory'](folder.parent) as projects, P['directory'](tmp) as scratch, patch.dict(
+                    active.__globals__, registered_session=lambda: None,
+                    foreground_command=lambda: ('proc', 7, argv)):
+                def check(sid):
+                    for mode in ('running', 'live'):
+                        q = dict(mode=mode, cwd=cwd)
+                        if sid is None:
+                            with self.assertRaises(ValueError):
+                                active(projects, scratch, q)
+                        else:
+                            self.assertEqual(list(active(projects, scratch, q)), ['-sample/'+sid+'.jsonl'])
+                check(SID)
+                argv[-1] = child.encode()
+                check(None)
+                argv[-1] = SID.encode()
+                checkpoint = record(SID, 'cost-state')
+                parent_file.write_bytes(parent_file.read_bytes()+checkpoint)
+                path = folder/(child+'.jsonl')
+                body = (marker(child) + record(child, 'derived-from', v=1,
+                        sessions=[{'id':SID, 'via':'clear'}]) + record(child, 'attachment',
+                        attachment={'type':'hook_success','hookName':'SessionStart:clear',
+                                    'hookEvent':'SessionStart'}) + record(child, 'user',message={'content':'1'}))
+                path.write_bytes(body)
+                os.utime(parent_file, (2000000000, 2000000000))
+                check(child)
+                path.write_bytes(body.replace(b'SessionStart:clear', b'SessionStart:resume'))
+                check(None)
+                path.write_bytes(body.replace(b'"via": "clear"', b'"via": "fork"'))
+                check(None)
+                path.write_bytes(body + record(child, 'cost-state'))
+                parent_file.write_bytes(parent_file.read_bytes()+record(SID,'attachment',
+                    attachment={'type':'hook_success','hookName':'SessionStart:resume','hookEvent':'SessionStart'}))
+                check(None)
+                with patch.dict(active.__globals__, registered_session=lambda: SID):
+                    check(SID)
+
     def test_fresh_command_is_an_allowlist(self):
         launch = [b'claude', b'--dangerously-skip-permissions', b'--append-system-prompt', b'fixture']
         for extra in ([], [b'--', b'hello'], [b'--model', b'model', b'--effort', b'high']):

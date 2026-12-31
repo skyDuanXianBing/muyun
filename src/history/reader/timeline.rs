@@ -73,6 +73,12 @@ impl Timeline {
         }
         self.rows.push(message)
     }
+    /// The agent recorded that the user stopped this turn. Nobody typed it.
+    pub fn interrupted(&mut self, id: &str, ts: Option<i64>) {
+        self.begin(id, true, ts);
+        self.rows.last_mut().expect("begun row")["role"] = json!("system");
+        self.block(json!({"type":"interrupted"}));
+    }
     fn blocks(&mut self) -> &mut Vec<Value> {
         self.rows.last_mut().expect("begun row")["blocks"]
             .as_array_mut()

@@ -23,7 +23,7 @@ import { placeResend, resendable } from './source-error.js';
 import { barred, ownerOf, paintBody, promptHtml, promptKey } from './prompt.js';
 import { QueueBar } from './queue.js';
 import { tasksHtml, tickTasks } from './tasks.js';
-import { clickId, Transcript, unsure } from './transcript.js';
+import { clickId, Transcript, UNPROVEN, unsure } from './transcript.js';
 
 const NEAR_TOP = 1600;
 const detailOf = () => (['brief', 'full'].includes(store.prefs.toolDetail) ? store.prefs.toolDetail : 'normal');
@@ -103,11 +103,12 @@ export class ChatView {
     this.composer = null;
     this.waiting = this.promptId = this.liveOn = undefined;
     if (this.shown === 'ready') { this.renderReady(); return; }
-    if (this.shown === 'error' && this.data.error?.code === 'record_unmatched' && !this.data.terminalDraft) {
-      this.host.innerHTML = '<div class="scroll"><div class="col"><div class="err" role="status"><h2>暂时对不上这个会话的记录</h2><div class="do"><button class="btn primary" data-do="retry">重试</button><button class="btn" data-do="view" data-id="term">打开终端</button></div></div></div></div>';
+    const unproven = this.shown === 'error' && UNPROVEN.has(this.data.error?.code);
+    if (unproven && !this.data.terminalDraft && !this.session.firstPrompt) {
+      this.host.innerHTML = '<div class="scroll"><div class="col"><div class="err" role="status"><h2>无法核实这个会话的记录</h2><p>会话还在终端里，不受影响。已经聊过的，点重试再核对一次；还没聊过的，先在终端里发第一句。</p><div class="do"><button class="btn primary" data-do="retry">重试</button><button class="btn" data-do="view" data-id="term">打开终端</button></div></div></div></div>';
       return;
     }
-    if (this.shown === 'error' && (this.data.error?.code === 'first_message' || (this.data.error?.code === 'record_unmatched' && this.data.terminalDraft))) {
+    if (unproven) {
       const title = this.data.terminalDraft ? '内容在终端输入框里，还没发送' : '第一句请在终端里发，之后就能在这里聊';
       this.host.innerHTML = `<div class="scroll"><div class="col"><div class="err" role="status"><h2>${title}</h2><div class="do"><button class="btn primary" data-do="view" data-id="term">打开终端</button></div></div></div></div>`;
       return;
@@ -116,7 +117,8 @@ export class ChatView {
       this.host.innerHTML = `<div class="scroll"><div class="col"><div class="err" role="alert"><h2>没能读取这个会话的记录</h2><p>${esc(explain(this.data.error, 'session', this.session.source))}</p><div class="do"><button class="btn primary" data-do="retry">重试</button>${this.session.live ? '<button class="btn" data-do="view" data-id="term">打开终端</button>' : ''}</div></div></div></div>`;
       return;
     }
-    this.host.innerHTML = `<div class="scroll" aria-busy="true"><div class="col load"><div class="now" role="status">${statusIcon('running')}正在读取会话记录</div>
+    const checking = this.session.provisional ? '正在核对这个会话的记录<button class="link" data-do="view" data-id="term">打开终端</button>' : '正在读取会话记录';
+    this.host.innerHTML = `<div class="scroll" aria-busy="true"><div class="col load"><div class="now" role="status">${statusIcon('running')}${checking}</div>
       <i class="sk usr"></i><i class="sk" style="width:92%"></i><i class="sk" style="width:84%"></i><i class="sk" style="width:58%"></i><i class="sk gap" style="width:26%;height:16px"></i><i class="sk" style="width:88%"></i><i class="sk" style="width:72%"></i></div></div>`;
   }
 
@@ -408,14 +410,17 @@ export class ChatView {
   renderLive() {
     const { session, data } = this;
     this.resuming = data.resuming;
+    if (data.starting && session.state === 'waiting') data.awaitProof(); // 等用户在终端里处理的时间不算
+    const unproven = Boolean(data.starting && data.unproven && session.live);
     const starting = data.starting && session.live && session.state !== 'waiting';
     const fetching = data.firstRead && !data.starting;
     const on = data.reopening || this.resuming || starting || session.state === 'running' || fetching;
     const now = $('#now');
-    const text = data.reopening ? '正在重新打开' : fetching ? (data.error ? '暂时没有读到会话记录' : '正在读取会话记录') : this.resuming ? '正在恢复会话' : starting ? '正在启动' : data.activity?.text || '正在处理';
+    const text = data.reopening ? '正在重新打开' : fetching ? (data.error ? '暂时没有读到会话记录' : '正在读取会话记录') : this.resuming ? '正在恢复会话' : unproven ? '无法核实这个会话的记录' : starting ? '正在启动' : data.activity?.text || '正在处理';
     if (on !== this.liveOn || text !== this.liveText) {
       const html = fetching && data.error
         ? '<div class="now" role="status">首句已交给终端，暂时没有读到记录。请勿重复发送。<button class="link" data-do="retry">重新读取</button></div>'
+        : unproven ? `<div class="now" role="status"><span>无法核实这个会话的记录。${data.messages.length ? '首句已交给终端，请勿重复发送。' : ''}终端里可能有登录、更新或确认要处理。</span><button class="link" data-do="retry">重试</button><button class="link" data-do="view" data-id="term">打开终端</button></div>`
         : on ? `<div class="now" role="status">${statusIcon('running')}<span>${esc(text)}</span><span class="sec-n"></span></div>` : '';
       if (this.list) this.list.mutate(() => { now.innerHTML = html; }); else now.innerHTML = html;
       this.liveOn = on;
@@ -428,22 +433,23 @@ export class ChatView {
     this.onLive();
     const { binding, sending, canSubmit, suggestion } = data;
     const readOnly = !(canSubmit ?? store.capabilities.submit);
-    const launching = session.state === 'waiting' ? '处理完确认就能继续聊' : '正在启动，马上就能继续聊';
+    const launching = session.state === 'waiting' ? '处理完确认就能继续聊' : unproven ? '核实到记录后就能继续聊' : '正在启动，马上就能继续聊';
     const hold = this.historySend.sync();
     this.composer.setReadOnly(data.historyRead && (!binding || !session.live) ? '' : readOnly ? '暂不能发送消息，请切到终端操作' : data.starting ? launching : fetching || (!binding && !data.rereading) ? '正在核对会话' : '');
     const disabled = Boolean(sending || hold || (!binding && !data.historyRead));
     if (this.composer.sending !== disabled) this.composer.setSending(disabled);
     this.composer.setSuggestion(suggestion);
     const waiting = session.state === 'waiting' && !data.live.prompt;
+    const phase = unproven ? 'unproven' : data.starting ? 'starting' : '';
     if (data.starting && !session.live) {
       this.note('暂时没有连接到新会话，请在 Herdr 中核对，首句不会自动重发。');
-    } else if (this.waiting !== waiting || this.wasStarting !== data.starting) {
-      this.wasStarting = data.starting;
+    } else if (this.waiting !== waiting || this.wasPhase !== phase) {
+      this.wasPhase = phase;
       this.waiting = waiting;
       if (data.live.choosing) this.askChoice();
       else if (waiting) this.put('#dockNote', failureHtml({ code: 'blocked' }, { can: this.can }));
       else if (this.kept && !data.starting) this.note(...this.kept);
-      else if (!data.failure) this.note(data.starting ? '如需登录、更新或确认信任，请到终端处理' : '', Boolean(data.starting));
+      else if (!data.failure) this.note(phase === 'starting' ? '如需登录、更新或确认信任，请到终端处理' : '', phase === 'starting');
     }
   }
 
@@ -524,7 +530,7 @@ export class ChatView {
   setSession(session) {
     const proofChanged = Boolean(this.session.firstPrompt) !== Boolean(session.firstPrompt);
     this.session = session;
-    if (proofChanged && session.provisional && this.shown === 'error' && ['first_message', 'record_unmatched'].includes(this.data.error?.code)) this.data.restart();
+    if (proofChanged && session.provisional && (this.shown === 'loading' || (this.shown === 'error' && UNPROVEN.has(this.data.error?.code)))) this.data.restart();
     if (this.composer) this.composer.key = this.draftKey; // 临时编号换成正式编号后继续用同一份草稿
     if (this.shown === 'ready') {
       this.renderLive();
@@ -751,7 +757,7 @@ export class ChatView {
   async typed() { while (!this.closed && this.composer?.composing) await new Promise((ok) => { setTimeout(ok, 50); }); }
 
   toEnd() { this.list?.toEnd(); }
-  retry() { this.data.restart(); }
+  retry() { this.data.retry(); }
   older() { this.data.pageError = null; this.data.older(); }
 
   toggleDiff(button) {

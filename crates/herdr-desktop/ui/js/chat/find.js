@@ -14,6 +14,7 @@ function textOf(message) {
   const text = message.blocks.map((b) => {
     if (b.type === 'text') return b.md.replace(/\]\([^)\n]*\)/g, '').replace(/[*`[]|~~/g, '');
     if (b.type === 'plain' || b.type === 'notice') return b.text;
+    if (b.type === 'interrupted') return '已中断';
     if (b.type === 'error') return errorText(b);
     if (b.type === 'files') return b.files.map((f) => f.path).join('\n');
     return '';

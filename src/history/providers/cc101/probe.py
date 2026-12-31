@@ -204,7 +204,7 @@ def fresh_command(argv, *, other_than=None):
     return True
 
 
-def fresh_process(*, other_than=None):
+def foreground_command():
     # Inspect only process identity and launch shape. Never return command lines.
     with directory('/proc') as proc:
         matches = []
@@ -220,10 +220,16 @@ def fresh_process(*, other_than=None):
                 return None
             with open(base + '/cmdline', 'rb') as f:
                 raw = f.read(131073)
-            if len(raw) > 131072 or not raw.endswith(b'\0') or not fresh_command(raw[:-1].split(b'\0'), other_than=other_than):
+            if len(raw) > 131072 or not raw.endswith(b'\0'):
                 return None
-            matches.append((base, int(fields[19])))
+            matches.append((base, int(fields[19]), raw[:-1].split(b'\0')))
         return matches[0] if len(matches) == 1 else None
+
+
+def fresh_process(*, other_than=None):
+    proc = foreground_command()
+    if proc and fresh_command(proc[2], other_than=other_than):
+        return proc[:2]
 
 
 def excludes_target(projects, target, *, distinct_marker=False, trust_only=False):
@@ -266,6 +272,219 @@ def markers(tmp):
                 if not stat.S_ISDIR(st.st_mode): raise ValueError('invalid marker')
                 found.append((project, sid, st.st_dev, st.st_ino))
     return found
+
+
+def scratch_id(sid):
+    # Observed in Claude Code 2.1.358. This is only a lookup key, not proof
+    # of ownership. Different UUIDs can share a decimal directory.
+    import hashlib
+    digest = hashlib.sha256(sid.encode('ascii')).digest()
+    return str(int.from_bytes(digest[:8], 'big') % 10**12)
+
+
+def scratch_dirs(tmp):
+    try:
+        with directory('s', tmp) as root:
+            found = {}
+            for name in entries(root, True):
+                if not re.fullmatch('[0-9]{1,12}', name):
+                    continue
+                with directory(name, root) as folder, directory('scratchpad', folder) as pad:
+                    st = os.fstat(pad)
+                    found[name] = (st.st_dev, st.st_ino)
+                if len(found) > MAX:
+                    raise ValueError('too many scratch markers')
+            return found
+    except FileNotFoundError:
+        # An interrupted marker creation must not masquerade as legacy-only.
+        if 's' in os.listdir(tmp):
+            raise
+        return {}
+
+
+def registered_session():
+    # Container PIDs repeat across the shared volume. Never take a sibling's
+    # registration, and never use just a PID, a title or a record mtime.
+    try:
+        with tree(('home','dev','.claude','sessions')) as registry, directory('/proc') as proc:
+            matches = []
+            for pid in entries(proc, True):
+                if not pid.isdecimal():
+                    continue
+                try:
+                    base = '/proc/' + pid
+                    with open(base+'/comm','rb') as f:
+                        if f.readline().strip() not in (b'claude',b'claude-code',b'node'):
+                            continue
+                    with open(base+'/stat','rb') as f:
+                        fields = f.read().rsplit(b') ',1)[1].split()
+                    if int(fields[2]) != int(pid) or int(fields[5]) != int(pid):
+                        continue
+                    with os.fdopen(os.open(pid+'.json', FILE, dir_fd=registry),'rb') as f:
+                        st = os.fstat(f.fileno())
+                        if not stat.S_ISREG(st.st_mode) or st.st_size > 65536:
+                            continue
+                        row = json.loads(f.read(65537))
+                    if (isinstance(row,dict) and row.get('pidDomain') == 'linux::'+os.readlink(base+'/ns/pid')
+                            and str(row.get('procStart')) == fields[19].decode()
+                            and str(row.get('pid',pid)) == pid
+                            and isinstance(row.get('sessionId'),str) and UUID.fullmatch(row['sessionId'])):
+                        matches.append(row['sessionId'])
+                except (OSError,ValueError,IndexError,UnicodeError):
+                    continue
+            if len(matches)==1:
+                return matches[0]
+    except OSError:
+        pass
+
+
+def environment_proof(parent, filename, sid, number):
+    # A first image may precede this attachment. Skip long non-attachment
+    # lines in bounded chunks rather than decoding the image or a tool log.
+    expected = '/tmp/claude-1000/s/'+number+'/scratchpad'
+    with os.fdopen(os.open(filename, FILE, dir_fd=parent),'rb') as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return False
+        remaining = 24*1024*1024
+        skipping = False
+        while remaining:
+            line = f.readline(min(remaining, LINE))
+            if not line: break
+            remaining -= len(line)
+            previous, skipping = skipping, not line.endswith(b'\n')
+            if skipping or previous or b'"scratchpadDirectory"' not in line:
+                continue
+            item = event(line,sid)
+            a = item.get('attachment')
+            if (item.get('type')=='attachment' and not item.get('isSidechain')
+                    and not item.get('agentId') and isinstance(a,dict) and a.get('type')=='environment'
+                    and isinstance(a.get('snapshot'),dict) and a['snapshot'].get('scratchpadDirectory')==expected):
+                return True
+    return False
+
+
+def resume_launch():
+    # A resume starts with a throwaway scratchpad before opening the record.
+    # Its argv identifies the *initial* session only, never the current one.
+    proc = foreground_command()
+    if not proc:
+        return None
+    argv = proc[2]
+    for i, arg in enumerate(argv):
+        if arg == b'--':
+            break
+        if arg in (b'--resume', b'-r') and i + 1 < len(argv):
+            sid = os.fsdecode(argv[i+1])
+            if UUID.fullmatch(sid) and fresh_command(argv[:i]+argv[i+2:]):
+                return sid
+        if arg in (b'--continue', b'-c') and fresh_command(argv[:i]+argv[i+1:]):
+            return 'continue'
+
+
+def clear_transition(parent, sid, cwd):
+    # Only structured lineage and lifecycle events. Neither file mtimes,
+    # launch order nor a literal /clear in user input proves a switch.
+    with os.fdopen(os.open(sid+'.jsonl', FILE, dir_fd=parent), 'rb') as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError('invalid transition record')
+        f.seek(max(0, st.st_size - WINDOW))
+        tail = f.read(WINDOW)
+        if not tail.endswith(b'\n'):
+            raise ValueError('partial transition')
+        last = event(tail[:-1].rsplit(b'\n', 1)[-1]+b'\n', sid)
+        if not last:
+            raise ValueError('unverified transition')
+        if last.get('type') == 'cost-state':
+            return None
+        f.seek(0)
+        ancestors = set()
+        for line in f.read(WINDOW).splitlines(keepends=True):
+            item = event(line, sid)
+            if item.get('type') == 'derived-from' and item.get('v') == 1:
+                chain = item.get('sessions')
+                if isinstance(chain, list):
+                    for link in chain:
+                        if (not isinstance(link, dict) or link.get('via') != 'clear'
+                                or not isinstance(link.get('id'), str) or not UUID.fullmatch(link['id'])):
+                            break
+                        ancestors.add(link['id'])
+            a = item.get('attachment')
+            if (ancestors and item.get('type') == 'attachment' and item.get('cwd') == cwd
+                    and item.get('isSidechain') is False and not item.get('agentId')
+                    and isinstance(a, dict) and a.get('type') == 'hook_success'
+                    and a.get('hookEvent') == 'SessionStart' and a.get('hookName') == 'SessionStart:clear'):
+                return ancestors
+    raise ValueError('no verified clear transition')
+
+
+def switched_session(parent, cwd, numbers, index):
+    ids = set(index.values())
+    if not ids or len(ids) > 16:
+        raise ValueError('ambiguous scratch markers')
+    if len(numbers) != len(ids):
+        launch = resume_launch()
+        if len(numbers) != len(ids)+1 or (launch != 'continue' and launch not in ids):
+            raise ValueError('unexplained scratch marker')
+    if len(ids) == 1:
+        return next(iter(ids))
+    # The parent must have a final cost checkpoint. A /resume back to it
+    # appends new events there and checkpoints the child, invalidating this
+    # proof even though the original --resume argument remains unchanged.
+    active = []
+    for sid in ids:
+        ancestors = clear_transition(parent, sid, cwd)
+        if ancestors is not None:
+            if sid in ancestors or not ids - {sid} <= ancestors:
+                raise ValueError('unverified clear parent')
+            active.append(sid)
+    if len(active) != 1:
+        raise ValueError('ambiguous clear transition')
+    return active[0]
+
+
+def window_markers(projects, tmp, cwd):
+    legacy = markers(tmp)
+    numbers = scratch_dirs(tmp)
+    if not numbers:
+        return legacy, None, numbers
+    current = registered_session()
+    directory_name = re.sub('[^a-zA-Z0-9]', '-', cwd)
+    by_id = {(project,sid):(dev,ino) for project,sid,dev,ino in legacy}
+    # A verified process registration takes precedence over record evidence.
+    if current and scratch_id(current) not in numbers and not any(s==current for _,s in by_id):
+        raise ValueError('registration changed')
+    if current and (directory_name,current) in by_id:  # old and new evidence for this process agree
+        return [(directory_name,current,*by_id[directory_name,current])],current,numbers
+    if current and directory_name not in os.listdir(projects):
+        return [(directory_name,current,*numbers[scratch_id(current)])],current,numbers
+    index = {}
+    with directory(directory_name, projects) as parent:
+        for filename in entries(parent,False):
+            if not filename.endswith('.jsonl') or not UUID.fullmatch(filename[:-6]):continue
+            sid=filename[:-6]
+            number=scratch_id(sid)
+            if number not in numbers:continue
+            if number in index:raise ValueError('scratch collision')
+            index[number]=sid
+        if current:
+            number=scratch_id(current)
+            if index.get(number,current)!=current:raise ValueError('scratch collision')
+            index={number:current}
+        for number,sid in index.items():
+            key=(directory_name,sid)
+            if key not in by_id and current!=sid and not environment_proof(parent,sid+'.jsonl',sid,number):
+                raise ValueError('unverified scratch marker')
+            by_id.setdefault(key,numbers[number])
+        if not current and len(numbers) > 1:
+            if set(by_id) != {(directory_name, sid) for sid in index.values()}:
+                raise ValueError('conflicting legacy marker')
+            current = switched_session(parent, cwd, numbers, index)
+    if not index:
+        raise ValueError('unmatched scratch marker')
+    chosen=[(p,s,*st) for (p,s),st in by_id.items() if not current or current==s]
+    if len(chosen)!=1:raise ValueError('ambiguous session')
+    return chosen,current,numbers
 
 
 def latest_answer(parent, filename, sid):
@@ -370,17 +589,21 @@ def active_window(projects, tmp, q):
     # Claude creates its UUID directory before the first user message.
     # An absent record is never a session binding. Only the target-specific
     # open preflight can exclude a single, stable, *different* fresh UUID.
-    observed = markers(tmp)
+    observed, registration, numbers = window_markers(projects,tmp,q.get('cwd',''))
+    def stable():
+        if not numbers:
+            return observed==markers(tmp) and not scratch_dirs(tmp)
+        return (observed,registration,numbers)==window_markers(projects,tmp,q['cwd'])
     if q['mode'] == 'fresh':
         if len(observed) != 1 or not fresh_process():
             raise ValueError('not a fresh CLI')
         project, sid, _, _ = observed[0]
-        with directory(project, projects) as parent:
-            try:
+        try:
+            with directory(project, projects) as parent:
                 os.stat(sid + '.jsonl', dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                if observed == markers(tmp):
-                    return project + '/' + sid + '.jsonl'
+        except FileNotFoundError:
+            if stable():
+                return project + '/' + sid + '.jsonl'
         raise ValueError('not a blank session')
     result = {}
     target = q.get('target') if q['mode'] == 'running' else None
@@ -392,7 +615,7 @@ def active_window(projects, tmp, q):
             except FileNotFoundError:
                 if not target or len(observed) != 1 or target.endswith('/' + filename):
                     raise
-                if excludes_target(projects, target, distinct_marker=True) and markers(tmp) == observed:
+                if excludes_target(projects, target, distinct_marker=True) and stable():
                     try:
                         os.stat(filename, dir_fd=parent, follow_symlinks=False)
                     except FileNotFoundError:
@@ -404,7 +627,7 @@ def active_window(projects, tmp, q):
                 if len(observed) != 1:
                     return {}
                 answer = latest_answer(parent, filename, sid)
-                if not answer or markers(tmp) != observed:
+                if not answer or not stable():
                     return {}
                 return {project+'/'+filename: answer}
             key = project+'/'+filename
@@ -424,7 +647,7 @@ def active_window(projects, tmp, q):
         # weaker result is NOT an exclusion without the writer's UI proof.
         if excludes_target(projects, target, trust_only=True) and not markers(tmp):
             return {'trust_only': target}
-    if target and markers(tmp) != observed:
+    if (target or numbers) and not stable():
         raise ValueError('changing markers')
     return result if q['mode'] == 'live' else list(result)
 

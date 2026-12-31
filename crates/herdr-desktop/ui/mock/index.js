@@ -236,6 +236,7 @@ export async function createHost(emit) {
 
     'session.open': async ({ sessionId, limit }) => {
       const r = get(sessionId);
+      if (flags.unproven && r.session.provisional) { log.push(['prove', sessionId]); fail('first_message'); }
       shown = sessionId;
       await wait(flags.openLag || 80);
       while (flags.hang && r.session.projectId === 'recipe') await wait(100);
@@ -431,8 +432,8 @@ export async function createHost(emit) {
       flags.empty = false;
       emitAgents();
       emit('history.changed', { projectId });
-      setTimeout(() => reply(r), 300);
-      return { session: clone(r.session) };
+      if (!flags.unproven) setTimeout(() => reply(r), 300); // unproven：后台一直没对上记录
+      return { session: clone(r.session), ...(flags.unproven ? { starting: true } : {}) };
     },
 
     'attachments.pick': () => new Promise((done) => {
@@ -475,6 +476,11 @@ export async function createHost(emit) {
     /** 从访达拖进来的文件夹。 */ drag: side.drag,
     /** 模拟文件夹打不开：gone、denied、offline。 */ lose: side.lose,
     patch: (id, change) => patch(get(id), change), records,
+    /** 在终端里按 Esc 打断。 */
+    interrupt(id = shown) { const r = get(id); r.run = null; patch(r, { state: 'idle', activity: null, ops: [{ op: 'upsert', message: { id: `i${++serial}`, role: 'system', state: 'done', blocks: [{ type: 'interrupted' }] } }] }); },
+    /** 在终端里按两下 Esc 回退：某条和它后面的都不在了。 */
+    rewind(id, messageId) { const r = get(id); r.run = null; r.messages.splice(r.messages.findIndex((m) => m.id === messageId)); Object.assign(r, { binding: `b-${++serial}`, seq: 0, activity: null }); r.session.state = 'idle'; emitAgents(); emit('session.reset', { sessionId: id }); },
+    /** 后台终于对上了正式记录。 */ prove(id) { flags.unproven = false; rename(get(id)); },
     get watched() { return watched; },
     get shown() { return shown; },
     open(id) { emit('app.command', { command: 'open-session', session: clone(get(id).session) }); },

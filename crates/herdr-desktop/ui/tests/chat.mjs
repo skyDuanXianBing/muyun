@@ -293,6 +293,99 @@ export function chatCases(test, { ready, atEnd }) {
     assert.ok(await page.locator('#stop').isVisible());
   });
 
+  test('新会话一直没对上记录：到点说明原因，重试只重新核对，对上了自动恢复', async ({ page, shot }) => {
+    await page.evaluate(async () => { demo.flags.unproven = true; (await import('app/js/chat/transcript.js')).WAIT.prove = 700; });
+    await page.click('#newBtn');
+    await page.locator('.start #input:enabled').waitFor();
+    await page.fill('#input', 'hi');
+    await page.press('#input', 'Enter');
+    await page.locator('#now', { hasText: '正在启动' }).waitFor();
+    const said = page.locator('#now', { hasText: '无法核实这个会话的记录' });
+    await said.waitFor();
+    assert.equal(await page.locator('#now svg, #now .spin').count(), 0, '不再转圈');
+    assert.equal(await page.locator('.msg.user', { hasText: 'hi' }).count(), 1, '首句还在');
+    assert.ok(await page.locator('#input').isDisabled());
+    assert.equal(await page.innerText('#dockNote'), '');
+    await shot('U1 新会话对不上记录');
+    // 重试：重新等，不重发。
+    await page.click('#now [data-do=retry]');
+    await page.locator('#now', { hasText: '正在启动' }).waitFor();
+    assert.equal((await log(page, 'prove')).length, 1);
+    assert.equal((await log(page, 'create')).length, 1);
+    await said.waitFor();
+    // 在终端等确认的时间不算。
+    const id = await page.evaluate(() => [...demo.records.values()].find((r) => r.session.provisional).session.id);
+    const state = (s) => page.evaluate(([i, v]) => { demo.records.get(i).session.state = v; demo.patch(i, { state: v }); }, [id, s]);
+    await state('waiting');
+    await said.waitFor({ state: 'detached' });
+    await page.waitForTimeout(900);
+    assert.equal(await said.count(), 0);
+    await state('running');
+    await page.locator('#now', { hasText: '正在启动' }).waitFor();
+    await said.waitFor();
+    // 切走再回来，结论还在；从左栏打开终端也行。
+    await tide(page);
+    await page.click(`.agent[data-id=${id}]`);
+    await said.waitFor();
+    // 后台对上以后不用点任何东西。
+    await page.evaluate((i) => demo.prove(i), id);
+    await page.locator('#input:enabled').waitFor();
+    assert.equal(await said.count(), 0);
+    assert.equal((await log(page, 'written')).length, 0, '从头到尾没有再发');
+  });
+
+  test('左栏的临时会话：先核对，到点说明原因，给重试和打开终端', async ({ page, shot }) => {
+    await page.evaluate(async () => {
+      (await import('app/js/chat/transcript.js')).WAIT.prove = 700;
+      demo.flags.unproven = true;
+      const from = demo.records.get('t1');
+      demo.records.set('tmp-x', { ...from, session: { ...from.session, id: 'tmp-x', title: '刚打开的', provisional: true, state: 'done' }, messages: from.messages.slice(-2) });
+      demo.patch('t1', { state: 'done' });
+    });
+    await page.click('.agent[data-id=tmp-x]');
+    await page.getByText('正在核对这个会话的记录').waitFor();
+    assert.ok(await page.locator('.load [data-id=term]').isVisible(), '等的时候也能去终端');
+    await page.getByText('无法核实这个会话的记录').waitFor();
+    assert.equal(await page.locator('#rows .msg').count(), 0, '不借别的记录');
+    await shot('U2 左栏临时会话对不上');
+    assert.deepEqual(await page.locator('.err .do button').allInnerTexts(), ['重试', '打开终端']);
+    await page.click('.err [data-do=retry]');
+    await page.getByText('正在核对这个会话的记录').waitFor();
+    await page.evaluate(() => demo.prove('tmp-x'));
+    await page.locator('#input:enabled').waitFor();
+    assert.ok(await page.locator('#rows .msg').count() > 0);
+  });
+
+  test('中断和回退：中断是一行小字，被退掉的内容整段消失', async ({ page, shot }) => {
+    await tide(page);
+    const ask = async (text) => { await page.fill('#input', text); await page.press('#input', 'Enter'); await page.locator('.msg.user', { hasText: text }).waitFor(); await page.locator('#stop').waitFor(); await page.evaluate(() => demo.interrupt('t1')); await page.locator('#stop').waitFor({ state: 'hidden' }); };
+    const before = await page.evaluate(() => demo.records.get('t1').messages.map((m) => m.id));
+    await ask('先查甲站');
+    await ask('再查乙站');
+    const marks = page.locator('#rows .note-line', { hasText: '已中断' });
+    assert.equal(await marks.count(), 2);
+    assert.equal(await page.locator('.msg.user', { hasText: '已中断' }).count(), 0, '不是用户气泡');
+    assert.equal(await page.locator('.msg.user', { hasText: 'interrupted' }).count(), 0);
+    assert.ok(await page.locator('#now .now').count() === 0, '不再显示正在处理');
+    await shot('U3 已中断');
+    await page.fill('#input', '还没发的草稿');
+    const at = await page.evaluate(() => demo.records.get('t1').messages.find((m) => m.blocks.some((b) => b.text === '先查甲站')).id);
+    await page.evaluate((i) => demo.rewind('t1', i), at);
+    await page.locator('.msg.user', { hasText: '先查甲站' }).waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.msg.user', { hasText: '再查乙站' }).count(), 0);
+    assert.equal(await marks.count(), 0);
+    assert.deepEqual(await page.evaluate(async () => (await import('app/js/chat/transcript.js')).Transcript.of('t1').messages.map((m) => m.id)), before);
+    assert.equal(await page.inputValue('#input'), '还没发的草稿', '草稿不动');
+    // 回退后重发一样的话，只有新的这一条。
+    await ask('先查甲站');
+    assert.equal(await page.locator('.msg.user', { hasText: '先查甲站' }).count(), 1);
+    // 没在看的时候回退，回来也不留旧内容。
+    await go(page, 's4', '导出');
+    await page.evaluate(() => { const m = demo.records.get('t1').messages; demo.rewind('t1', m.find((x) => x.blocks.some((b) => b.text === '先查甲站')).id); });
+    await tide(page);
+    assert.equal(await page.locator('.msg.user', { hasText: '先查甲站' }).count(), 0);
+  });
+
   test('发不出去：每种原因都说清楚并给下一步', async ({ page, shot }) => {
     await tide(page);
     const refuse = async (code) => { await page.evaluate((c) => { demo.flags.refuse = { code: c, clearable: true, keep: c === 'agent_working' }; }, code); await page.fill('#input', '继续'); await page.press('#input', 'Enter'); await page.locator('.dock-note .say').waitFor(); };

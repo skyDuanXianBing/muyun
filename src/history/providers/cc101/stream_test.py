@@ -50,6 +50,20 @@ class StreamTest(unittest.TestCase):
         self.file.write_bytes(message('a','first')+message('big','x'*(1024*1024+30))+last)
         self.assertEqual(self.poll('Q',2)[1],[json.loads(last)])
 
+    def test_stop_marker_keeps_its_provenance_in_history_and_live_frames(self):
+        text = '[Request interrupted by user]'
+        def stop(uid):
+            row = json.loads(message(uid, [{'type':'text','text':text}]))
+            return json.dumps({**row,'rowSource':'harness'}).encode()+b'\n'
+        self.file.write_bytes(message('a','first')+stop('old'))
+        old = self.poll('T')[1]
+        with self.file.open('ab') as f:
+            f.write(stop('new'))
+        for uid, rows in (('old',old),('new',self.poll('?')[1])):
+            row = rows[-1][1]
+            self.assertEqual((row['uuid'],row['rowSource']),(uid,'harness'))
+            self.assertEqual(row['message']['content'],[{'type':'text','text':text}])
+
     def test_queue_tail_rejects_a_different_session(self):
         self.file.write_bytes(message('a','first',sid='another'))
         self.poll('Q',5)

@@ -235,8 +235,20 @@ pub(in crate::history) fn panel_record(pid:u32, setting:&mut Option<PanelSetting
     Some(record)
 }
 
+fn binding_failure(reason: &'static str) {
+    // At most one redacted diagnostic per reason per 10 s, independent of pane count.
+    static LAST: std::sync::LazyLock<std::sync::Mutex<HashMap<&'static str, std::time::Instant>>> =
+        std::sync::LazyLock::new(Default::default);
+    if let Ok(mut last) = LAST.lock() {
+        if last.get(reason).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) { return; }
+        last.insert(reason, std::time::Instant::now());
+        tracing::warn!(target:"cc_binding", event="history.cc.binding", reason);
+    }
+}
+
 fn live_windows<E: Exec>(local: &Local<E>, pids: &[u32], cache: &mut LiveCache, panel:bool) -> HashMap<u32, Record> {
     let Ok(windows) = local.windows() else {
+        binding_failure("window_unverified");
         return HashMap::new();
     };
     cache.0.retain(|id, _| windows.iter().any(|w| w.id == *id));
@@ -247,12 +259,14 @@ fn live_windows<E: Exec>(local: &Local<E>, pids: &[u32], cache: &mut LiveCache, 
         }
         cache.1.insert(w.pid,w.source.clone());
         let Ok(reply) = local.window(w, json!({"mode":"live","cwd":w.cwd,"previous":cache.0.get(&w.id),"panel":panel})) else {
+            binding_failure("marker_or_record_unverified");
             continue;
         };
         let Ok(mut rows) = serde_json::from_slice::<HashMap<String, State>>(&reply) else {
             continue;
         };
         if rows.len() != 1 {
+            binding_failure(if rows.is_empty() {"marker_missing"}else{"marker_ambiguous"});
             continue;
         }
         let Some((key, state)) = rows.drain().next() else {
