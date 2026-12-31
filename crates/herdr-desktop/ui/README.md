@@ -13,7 +13,7 @@
 | 位置 | 内容 |
 |---|---|
 | `index.html` | 正式页面，内容安全策略也写在这里 |
-| `js/lib/grip.js`、`js/sidebar/width.js` | 拖动边界调宽度（左右共用）；左栏的宽度、上下限和记忆 |
+| `js/lib/grip.js`、`js/sidebar/width.js`、`js/sidebar/split.js` | 拖动边界调大小（左右拖、上下拖共用）；左栏的宽度、上下限和记忆；“项目”和“运行中”各占多高 |
 | `js/main.js` | 入口：摆放区域，分派点击和快捷键 |
 | `js/bridge/` | 与宿主通信的唯一出口 |
 | `js/store.js` | 项目与会话数据 |

@@ -18,6 +18,7 @@ import { explain } from './errors.js';
 import { cap, closeMenu, inMenu, initMenu, item, menuKeys, menuOpen, menuOpener, menuRects, onMenuChange, openMenu } from './menu.js';
 import { Panel } from './panel/index.js';
 import { initDrag } from './sidebar/drag.js';
+import { initSplit } from './sidebar/split.js';
 import { initSideWidth, layoutSide } from './sidebar/width.js';
 import { openSettings } from './settings.js';
 import { clearSearch, holdSidebar, initSidebar, render as renderSidebar, renameInSidebar, reveal, setCurrent, sidebarActions, visibleSessions } from './sidebar/index.js';
@@ -583,6 +584,7 @@ async function start() {
   applySize();
   $('#win').classList.toggle('fullscreen', store.fullscreen);
   initSideWidth(() => app.panel.layout());
+  initSplit();
   app.panel = new Panel({ onLayout: () => { renderBarToggle(); cover(); }, onCompose: compose, addable: offered('changes') || offered('web-preview') });
   $('#win').classList.toggle('solo', solo());
   setSide(innerWidth > 760 && !solo());

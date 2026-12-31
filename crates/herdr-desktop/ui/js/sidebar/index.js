@@ -35,15 +35,15 @@ export function initSidebar() {
   render();
 }
 
-/** ↑ ↓ 在行之间移动，→ 到这一行的“更多”，← 回来。 */
+/** ↑ ↓ 在行之间移动，→ 到这一行的“更多”，← 回来；“运行中”文件夹的第一行再按 ← 到收起的开关。 */
 function arrows(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || !e.target.matches('#tree button, #agents button')) return;
   const box = e.target.closest('[data-menu]');
   let to;
-  if (e.key === 'ArrowRight') to = e.target.closest('.acts') ? e.target.nextElementSibling : box && $('[data-do=menu]', box);
-  else if (e.key === 'ArrowLeft') to = e.target.closest('.acts') && $('button', box);
+  if (e.key === 'ArrowRight') to = e.target.closest('.acts') ? e.target.nextElementSibling : e.target.matches('.fold') ? $('button', box) : box && $('[data-do=menu]', box);
+  else if (e.key === 'ArrowLeft') to = box && (e.target.closest('.acts') ? $('button', box) : $('.fold', box));
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    const rows = [...document.querySelectorAll('#tree button, #agents button')].filter((b) => !b.closest('.acts'));
+    const rows = [...document.querySelectorAll('#tree button, #agents button')].filter((b) => !b.closest('.acts') && !b.matches('.fold'));
     to = rows[rows.indexOf(box ? $('button', box) : e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
   }
   if (e.shiftKey) {
@@ -325,26 +325,29 @@ function putTree(host, list) {
 function agentRows() {
   const groups = runningGroups(allProjects());
   if (!groups.length) return ['<div class="hint-row" style="padding-left:8px">没有正在运行的 agent</div>'];
-  return groups.flatMap((g) => (g.many ? [groupRow(g), ...(g.open ? g.sessions.map((s) => agentRow(s, true)) : [])] : g.sessions.map((s) => agentRow(s))));
+  return groups.flatMap((g) => (g.many && !g.open ? [foldedRow(g)] : g.sessions.map((s, i) => agentRow(s, g.many && !i && g.sessions.length))));
 }
 
-/** 同一个文件夹有几个会话时，上面这一行管收起和展开。收起后替里面的说最要紧的状态。 */
-function groupRow({ id, sessions, open }) {
-  const p = store.project(id), at = esc(id), worst = mostUrgent(sessions);
-  const has = !open && sessions.some((s) => s.id === state.current);
-  const inside = open ? '' : `${sessions.some((s) => s.unread) ? marks({ unread: true }) : ''}<span class="word c-${worst}">${STATUS_WORD[worst] || STATUS_WORD.idle}</span>`;
-  return `<div class="run-group${has ? ' has' : ''}"><button class="row" data-do="run-group" data-id="${at}" data-key="r-${at}" aria-expanded="${open}" title="${esc(p?.path || '')}">${open ? icon('folder-open') : statusIcon(worst)}<span class="cut">${esc(p?.name || '其他')}</span>${chevron}${has ? '<span class="sr">当前会话在里面</span>' : ''}${inside}<span class="n" aria-label="${sessions.length} 个会话">${sessions.length}</span></button></div>`;
+const folderName = (id) => esc(store.project(id)?.name || '其他');
+
+/** 收起的文件夹：和普通会话行一样大，替里面的说最要紧的状态。 */
+function foldedRow({ id, sessions }) {
+  const at = esc(id), worst = mostUrgent(sessions), has = sessions.some((s) => s.id === state.current), unread = sessions.some((s) => s.unread);
+  const first = sessions.find((s) => (s.state || 'idle') === worst);
+  const says = worst === 'idle' ? `${sessions.length} 个会话` : esc(nameOf('sess', first.id, first.title));
+  return `<div class="run-group${has ? ' has' : ''}${unread ? ' unread' : ''}"><button class="agent" data-do="run-group" data-id="${at}" data-key="r-${at}" aria-expanded="false" title="展开 ${folderName(id)}">
+    ${statusIcon(worst)}<span class="name fold-name"><span class="cut">${folderName(id)}</span>${chevron}</span><span class="n" aria-label="${sessions.length} 个会话">${sessions.length}</span><span class="ttl"><span class="cut">${says}</span>${unread ? marks({ unread }) : ''}</span><span class="word c-${worst}">${STATUS_WORD[worst] || STATUS_WORD.idle}</span>${has ? '<span class="sr">当前会话在里面</span>' : ''}</button></div>`;
 }
 
-/** sub 为真是文件夹行下面的，只有一行，不再写文件夹名。 */
-function agentRow(s, sub = false) {
-  const cls = sub ? ' sub' : '';
-  if (renaming('sess', s.id, 'agents')) return `<div class="agent editing${cls}">${statusIcon(s.state || 'idle')}${inputHtml()}</div>`;
-  const title = nameOf('sess', s.id, s.title);
-  const who = `<span class="who">${esc(store.source(s.source).name)}</span>`, ttl = `<span class="ttl"><span class="cut">${esc(title)}</span>${marks(s)}</span>`;
+/** many 是同一个文件夹里有几个会话，只给第一行：文件夹名连着箭头，点它收起，点别处照常打开。 */
+function agentRow(s, many = 0) {
+  if (renaming('sess', s.id, 'agents')) return `<div class="agent editing">${statusIcon(s.state || 'idle')}${inputHtml()}</div>`;
+  const title = nameOf('sess', s.id, s.title), at = esc(s.projectId), name = folderName(s.projectId);
   const end = canEnd(s) ? `<button class="icon-btn end" data-do="side-end" data-id="${esc(s.id)}" data-key="x-${esc(s.id)}" aria-label="结束会话：${esc(title)}" title="结束会话" tabindex="-1">${icon('x')}</button>` : '';
-  return `<div class="item-row agent-row${cls}${s.unread ? ' unread' : ''}${end ? ' can-end' : ''}${s.ending ? ' ending' : ''}"${s.ending ? ' aria-busy="true"' : ''} data-menu="sess" data-id="${esc(s.id)}"><button class="agent${cls}" data-do="open" data-id="${esc(s.id)}" data-key="a-${esc(s.id)}" ${s.id === state.current ? 'aria-current="true"' : ''} title="${esc(title)}">
-    ${statusIcon(s.state || 'idle')}${sub ? ttl + who : `<span class="name cut">${esc(store.project(s.projectId)?.name || '其他')}</span>${who}${ttl}`}<span class="word c-${s.ending ? 'idle' : s.state || 'idle'}">${s.ending ? '正在关闭' : STATUS_WORD[s.state] || STATUS_WORD.idle}</span></button>${s.ending ? '' : more('oa', s.id, title, end)}</div>`;
+  const label = many ? `<span class="name fold-name"><span class="cut">${name}</span>${chevron}</span><span class="sr">${name}</span>` : `<span class="name cut">${name}</span>`;
+  const fold = many ? `<button class="fold" data-do="run-group" data-id="${at}" data-key="r-${at}" aria-expanded="true" aria-label="收起 ${name}，${many} 个会话" title="收起 ${name}"><span class="cut">${name}</span>${chevron}</button>` : '';
+  return `<div class="item-row agent-row${many ? ' lead' : ''}${s.unread ? ' unread' : ''}${end ? ' can-end' : ''}${s.ending ? ' ending' : ''}"${s.ending ? ' aria-busy="true"' : ''} data-menu="sess" data-id="${esc(s.id)}"><button class="agent" data-do="open" data-id="${esc(s.id)}" data-key="a-${esc(s.id)}" ${s.id === state.current ? 'aria-current="true"' : ''} title="${esc(title)}">
+    ${statusIcon(s.state || 'idle')}${label}<span class="who">${esc(store.source(s.source).name)}</span><span class="ttl"><span class="cut">${esc(title)}</span>${marks(s)}</span><span class="word c-${s.ending ? 'idle' : s.state || 'idle'}">${s.ending ? '正在关闭' : STATUS_WORD[s.state] || STATUS_WORD.idle}</span></button>${fold}${s.ending ? '' : more('oa', s.id, title, end)}</div>`;
 }
 
 const drawn = new Map();

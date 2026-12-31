@@ -15,6 +15,7 @@
 .win:is(.no-side, .solo) > .grip { display: none; }
 @media (max-width: 760px) { .win > .grip { display: none; } }
 .win.dragging, .win.dragging * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+.win.dragging-y, .win.dragging-y * { cursor: row-resize !important; }
 .win.dragging iframe { pointer-events: none; }
 
 .p-tabs { flex: none; height: var(--h-bar); display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2) 0 var(--sp-3); }

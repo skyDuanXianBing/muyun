@@ -458,6 +458,11 @@ pub(super) fn run(socket: PathBuf) -> crate::pty::Result<()> {
     });
     std::fs::create_dir(&root)?;
     if let Some(socket) = socket {
+        // The desktop only calls a server ready once both of its endpoints answer.
+        let client = socket.with_file_name("herdr-client.sock");
+        if client.exists() {
+            symlink(checked_socket(&client)?, root.join("herdr-client.sock"))?;
+        }
         symlink(socket, root.join("herdr.sock"))?;
     }
     // Both Launch::helper and the desktop submitter intentionally discard

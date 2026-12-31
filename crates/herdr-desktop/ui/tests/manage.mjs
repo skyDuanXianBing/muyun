@@ -200,11 +200,11 @@ export function manageCases(test) {
   test('移走：不删文件，运行中先列出，撤销后位置和分组都回来', async ({ page, shot }) => {
     const order = () => page.evaluate(() => [...document.querySelectorAll('#tree .proj')].map((n) => `${n.dataset.tag}/${n.dataset.id}`));
     const before = await order();
-    await right(page, '[data-key=p-survey]'); await pick(page, '从左栏移走');
-    await page.locator('[data-key=p-survey]').waitFor({ state: 'detached' });
+    await right(page, '[data-key=p-photo]'); await pick(page, '从左栏移走');
+    await page.locator('[data-key=p-photo]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#ask').count(), 0, '没有会话在跑就不打断');
-    await note(page, '已移走“问卷整理”').locator('.link').click();
-    await page.locator('[data-key=p-survey]').waitFor();
+    await note(page, '已移走“photo-sorter”').locator('.link').click();
+    await page.locator('[data-key=p-photo]').waitFor();
     assert.deepEqual(await order(), before);
     await right(page, '[data-key=p-seat]'); await pick(page, '从左栏移走');
     assert.match(await page.innerText('#ask'), /文件和会话记录都不会删除[\s\S]*个会话正在运行/);

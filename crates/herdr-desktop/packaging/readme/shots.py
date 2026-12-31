@@ -77,7 +77,7 @@ def main(bundle, target, out):
         ready('globalThis.demo&&' + q('#agents .agent'), '页面没起来')
         cmd(perf=dict(op='size', **SIZE)); time.sleep(.5)
         for p in ('shift',): click(f'#tree [data-do=proj][data-id={p}]')
-        click('#agents .run-group button', '门店排班')
+        click('#agents .fold[data-id=shift]', '门店排班')
         session('s1')
         for mode in ('light', 'dark'):
             theme(mode); shot(f'main-{mode}')

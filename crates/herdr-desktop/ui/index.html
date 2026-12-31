@@ -85,14 +85,19 @@
       <button class="row" id="newBtn"><svg class="ic" aria-hidden="true"><use href="#i-new"/></svg>新会话</button>
       <label class="row search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="搜索" aria-label="搜索会话和项目" autocomplete="off"><span class="kbd" aria-hidden="true">⌘K</span></label>
     </div>
+    <div class="split" id="sideSplit">
+    <div class="part" id="projectsPart">
     <div class="sec" id="sideHead"><span>项目</span><span class="sec-acts"><button class="icon-btn" id="lookBtn" data-do="look" data-key="look" aria-haspopup="menu" aria-label="排序和筛选" title="排序和筛选"><svg class="ic" aria-hidden="true"><use href="#i-look"/></svg></button><button class="icon-btn" id="addBtn" data-do="add-menu" data-key="add" aria-haspopup="menu" aria-label="添加项目或分组" title="添加项目或分组"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button></span></div>
     <nav class="tree" id="tree" aria-label="项目和会话"></nav>
     <div class="pick-bar" id="pickBar" role="toolbar" aria-label="选中的项" hidden></div>
     <div class="side-notes" id="sideNotes" role="status" aria-live="polite"></div>
-    <section class="agents" aria-label="运行中的 agent">
+    </div>
+    <div class="split-grip" id="splitGrip" role="separator" aria-orientation="horizontal" aria-label="调整“项目”和“运行中”的高度" aria-controls="projectsPart runningPart" aria-valuemin="0" aria-valuemax="100" tabindex="0" title="上下拖动调整高度，双击恢复"></div>
+    <section class="part agents" id="runningPart" aria-label="运行中的 agent">
       <div class="sec"><span>运行中</span><span id="waitCount"></span></div>
       <div class="agents-list" id="agents"></div>
     </section>
+    </div>
     <div class="side-foot"><button class="row" id="setBtn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>设置</button></div>
   </aside>
   <div class="grip" id="sideGrip" role="separator" aria-orientation="vertical" aria-label="调整左栏宽度" aria-controls="side" tabindex="0"></div>

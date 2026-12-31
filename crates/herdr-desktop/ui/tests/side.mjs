@@ -287,7 +287,7 @@ export function sideCases(test, { ready }) {
     const head = (id) => page.locator(`#agents [data-key=r-${id}]`);
     const base = [['c1', 'recipe'], ['a1', 'seat'], ['b1', 'tide'], ['a2', 'seat']];
     await live([]); await live(base);
-    const want = ['[图书馆预约 2]', 'a1', 'a2', 'b1', 'c1'];
+    const want = ['a1', 'a2', 'b1', 'c1'];
     assert.deepEqual(await rows(), want, '文件夹跟着项目列表');
     // 状态变、点选、后台换了次序都不挪。
     await live([['b1', 'tide', 'done'], ['a2', 'seat', 'waiting'], ['c1', 'recipe', 'running'], ['a1', 'seat']]);
@@ -298,20 +298,26 @@ export function sideCases(test, { ready }) {
     const kept = await page.evaluate(() => { const old = [...document.querySelectorAll('#agents > *')]; window.oldRows = old; return old.length; });
     await live([['b1', 'tide', 'done'], ['a2', 'seat', 'waiting'], ['c1', 'recipe', 'idle'], ['a1', 'seat']]);
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('#agents > *')].filter((n) => window.oldRows.includes(n)).length), kept - 1);
-    // 展开的行不重复文件夹名；一个会话的没有箭头。
-    assert.doesNotMatch(await page.innerText('#agents .agent[data-id=a1]'), /图书馆/);
-    assert.match(await page.innerText('#agents .agent[data-id=a2]'), /标题 a2[\s\S]*Pi[\s\S]*等待确认/);
+    // 展开时每行都一样大，写文件夹名、来源、标题、状态；箭头只在第一行，一个会话的没有。
+    assert.match(await page.innerText('#agents .agent[data-id=a2]'), /图书馆预约[\s\S]*Pi[\s\S]*标题 a2[\s\S]*等待确认/);
+    const shape = (id) => page.locator(`#agents .agent-row[data-id=${id}]`).evaluate((n) => { const o = n.getBoundingClientRect(); return [n.querySelector('.fold .cut') || n.querySelector('.name'), n.querySelector('.who'), n.querySelector('.ttl'), n.querySelector('.word')].map((x) => { const q = x.getBoundingClientRect(), c = getComputedStyle(x); return [x.matches('.who, .word') ? q.right - o.left : q.left - o.left, q.top - o.top, q.height, c.fontSize, c.fontWeight, c.color].join(); }).concat(o.height).join(' '); });
+    const current = (id) => page.evaluate(async (x) => { (await import('app/js/sidebar/index.js')).setCurrent(x); }, id);
+    await current(null); await live(base);
+    for (const id of ['a1', 'a2']) assert.equal(await shape(id), await shape('b1'), `${id} 和普通行一样`);
+    await current('a2');
+    assert.equal(await page.locator('#agents .fold').count(), 1);
+    assert.equal(await page.locator('#agents .agent-row[data-id=a1] .fold').count(), 1);
     assert.match(await page.innerText('#agents .agent[data-id=b1]'), /潮位观测/);
     assert.equal(await page.locator('#agents [aria-expanded]').count(), 1);
     await shot('R1 运行中展开');
     // 新开的加在本文件夹末尾；后台重连空一下、临时编号换正式的，都回到原处。
-    await live([['a3', 'seat'], ...base]); const three = ['[图书馆预约 3]', 'a1', 'a2', 'a3', 'b1', 'c1'];
+    await live([['a3', 'seat'], ...base]); const three = ['a1', 'a2', 'a3', 'b1', 'c1'];
     assert.deepEqual(await rows(), three);
     await live([]); await live([['tmp-2', 'seat', 'idle', { provisional: true }], ['tmp-1', 'seat', 'idle', { provisional: true }], ['a3', 'seat'], ['b1', 'tide'], ['c1', 'recipe']]);
     await page.evaluate(() => { for (const n of [2, 1]) demo.emit('session.renamed', { from: `tmp-${n}`, session: { id: `a${n}`, projectId: 'seat', source: 'pi', title: `标题 a${n}`, updatedAt: 1, live: true, state: 'idle' } }); });
     assert.deepEqual(await rows(), three);
     await live([['x1', 'seat'], ['a3', 'seat'], ['a2', 'seat'], ['b1', 'tide'], ['c1', 'recipe']]);
-    assert.deepEqual(await rows(), ['[图书馆预约 3]', 'x1', 'a2', 'a3', 'b1', 'c1'], '同一个终端换了会话，接着用原来的位置');
+    assert.deepEqual(await rows(), ['x1', 'a2', 'a3', 'b1', 'c1'], '同一个终端换了会话，接着用原来的位置');
     // 收起：键盘能用，说最要紧的状态，当前会话在里面有提示，不自动展开。
     const status = (list) => live([['a2', 'seat', list[0]], ['a3', 'seat', list[1]], ['b1', 'tide'], ['c1', 'recipe']]);
     await status(['idle', 'done']);
@@ -324,7 +330,9 @@ export function sideCases(test, { ready }) {
     await status(['running', 'waiting']); assert.match(await head('seat').innerText(), /等待确认/);
     await status(['idle', 'idle']); assert.match(await head('seat').innerText(), /空闲/);
     assert.equal(await page.locator('#agents .run-group.has').count(), 1);
-    await status(['running', 'waiting']); await shot('R2 运行中收起');
+    assert.equal(await page.locator('#agents .run-group').evaluate((n) => n.offsetHeight), await page.locator('#agents .agent-row').first().evaluate((n) => n.offsetHeight), '收起后也是两行高');
+    assert.match(await head('seat').innerText(), /2 个会话/);
+    await status(['running', 'waiting']); assert.match(await head('seat').innerText(), /标题 a3/); await shot('R2 运行中收起');
     assert.equal(await head('seat').getAttribute('aria-expanded'), 'false');
     // 切会话按看到的顺序，从收起的文件夹接着往下。
     const seenIds = await page.evaluate(async () => (await import('app/js/sidebar/index.js')).visibleSessions());
@@ -334,7 +342,20 @@ export function sideCases(test, { ready }) {
     assert.deepEqual(prefs.foldedRunning, ['seat']);
     await page.evaluate(async () => { const { store } = await import('app/js/store.js'); (await import('app/js/sidebar/running.js')).initRunning(); store.live.reverse(); });
     await status(['idle', 'idle']); assert.deepEqual(await rows(), ['[图书馆预约 2]', 'b1', 'c1']);
-    await head('seat').click(); assert.deepEqual(await rows(), ['[图书馆预约 2]', 'a2', 'a3', 'b1', 'c1']);
+    await head('seat').click({ position: { x: 200, y: 40 } }); assert.deepEqual(await rows(), ['a2', 'a3', 'b1', 'c1']);
+    // 点文件夹名只收起，不换会话；点这一行别处才打开。
+    const opened = () => page.evaluate(() => document.querySelector('#agents .agent[aria-current]')?.dataset.id);
+    assert.equal(await opened(), 'a2');
+    const [name, hit] = [await page.locator('#agents .fold').boundingBox(), await page.locator('#agents .agent[data-id=a2]').boundingBox()];
+    assert.ok(name.height >= 28 && name.width >= 60, `开关 ${name.width}×${name.height}`);
+    await page.mouse.click(name.x + name.width - 4, name.y + 3); assert.deepEqual(await rows(), ['[图书馆预约 2]', 'b1', 'c1']); assert.equal(await page.locator('#agents .run-group.has').count(), 1);
+    await head('seat').click(); assert.equal(await opened(), 'a2');
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('button').dataset.do, [hit.x + 60, hit.y + 38]), 'open');
+    // 键盘：↓ 不停在开关上，← 到开关，→ 回来。
+    const key = () => page.evaluate(() => document.activeElement.dataset.key);
+    await page.focus('#agents [data-key=a-a2]'); await page.keyboard.press('ArrowDown'); assert.equal(await key(), 'a-a3');
+    await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowLeft'); assert.equal(await key(), 'r-seat');
+    await page.keyboard.press('ArrowRight'); assert.equal(await key(), 'a-a2');
     // 2 → 1 → 2：样式跟着换，选中的和焦点还在。
     await page.focus('#agents [data-key=a-a2]');
     await live([['a2', 'seat'], ['b1', 'tide'], ['c1', 'recipe']]);
@@ -342,15 +363,55 @@ export function sideCases(test, { ready }) {
     assert.equal(await page.getAttribute('#agents .agent[aria-current]', 'data-id'), 'a2');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'a-a2');
     await live([['a4', 'seat'], ['a2', 'seat'], ['b1', 'tide'], ['c1', 'recipe']]);
-    assert.deepEqual(await rows(), ['[图书馆预约 2]', 'a2', 'a4', 'b1', 'c1']);
+    assert.deepEqual(await rows(), ['a2', 'a4', 'b1', 'c1']);
     assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'a-a2');
     // 项目拖了次序就跟着变；同名不同路径各是各的；不在列表里的排最后。
     await page.evaluate(async () => { const { store } = await import('app/js/store.js'); const list = store.projects.filter((p) => p.id !== 'shift'); demo.emit('tree.changed', { tags: store.tags, projects: [{ ...store.project('shift'), name: '图书馆预约' }, ...list] }); });
     await live([['z1', 'nowhere'], ['z2', 'nowhere'], ['a2', 'seat'], ['a4', 'seat'], ['s1x', 'shift'], ['s2x', 'shift'], ['b1', 'tide']]);
-    assert.deepEqual(await rows(), ['[图书馆预约 2]', 's1x', 's2x', '[图书馆预约 2]', 'a2', 'a4', 'b1', '[其他 2]', 'z1', 'z2']);
-    // 文件夹行下面的 × 和改名照常。
+    assert.deepEqual(await rows(), ['s1x', 's2x', 'a2', 'a4', 'b1', 'z1', 'z2']);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#agents .fold')].map((n) => n.dataset.id)), ['shift', 'seat', 'nowhere']);
+    await head('shift').click(); assert.deepEqual(await rows(), ['[图书馆预约 2]', 'a2', 'a4', 'b1', 'z1', 'z2'], '同名的只收自己'); await head('shift').click();
+    // 第一行的 × 照常。
     await page.hover('#agents .agent-row[data-id=a2]');
-    assert.equal(await page.locator('#agents .agent[data-id=a2] .word').evaluate((n) => getComputedStyle(n).visibility), 'hidden');
+    assert.equal(await page.locator('#agents .agent[data-id=a2] .who').evaluate((n) => getComputedStyle(n).visibility), 'hidden');
+  });
+
+  test('左栏的横线：上下拖、键盘、双击恢复、记住，不随会话多少变，窗口变矮按比例缩', async ({ page, shot }) => {
+    const parts = () => page.evaluate(() => ['projectsPart', 'runningPart'].map((id) => document.getElementById(id).offsetHeight));
+    const near = (a, b, why) => assert.ok(Math.abs(a - b) <= 1, `${why}：${a} 和 ${b}`);
+    const drag = async (by, from = 1) => { const g = await page.locator('#splitGrip').boundingBox(); await page.mouse.move(g.x + 80, g.y + from); await page.mouse.down(); await page.mouse.move(g.x + 80, g.y + from + by, { steps: 6 }); await page.mouse.up(); };
+    const live = (n) => page.evaluate((k) => demo.emit('agents.changed', { agents: Array.from({ length: k }, (_, i) => ({ id: `n${i}`, projectId: 'seat', source: 'pi', title: `标题 ${i}`, updatedAt: 1, live: true, state: 'idle' })) }), n);
+    const [top, low] = await parts(), all = top + low;
+    near(low, all * 0.4, '默认四成');
+    for (const n of [0, 1, 15]) { await live(n); assert.deepEqual(await parts(), [top, low], `${n} 个会话`); }
+    assert.ok(await page.evaluate(() => { const a = document.querySelector('#agents'); return a.scrollHeight > a.clientHeight; }), '各自滚动');
+    // 好抓：线上下都能拖，悬停看得出来，光标是上下拖。
+    const g = await page.locator('#splitGrip').boundingBox();
+    const grab = (dy) => page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [g.x + 80, g.y + dy]);
+    for (const dy of [-4, 0, 12]) assert.equal(await grab(dy), 'splitGrip');
+    await page.mouse.move(g.x + 80, g.y + 8);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#splitGrip'), '::after').opacity === '1');
+    assert.equal(await page.locator('#splitGrip').evaluate((n) => getComputedStyle(n).cursor), 'row-resize');
+    await drag(-100, 10); near((await parts())[1], low + 100, '拖多少走多少');
+    assert.equal(await page.locator('#win.dragging, #win.dragging-y').count(), 0);
+    await shot('L2 横线拖高');
+    // 记住；重开还在。
+    const kept = await page.evaluate(async () => (await import('app/js/store.js')).store.prefs.runningShare);
+    near(kept * all, low + 100, '存的比例');
+    await page.reload(); await page.locator('#agents .agent').first().waitFor(); near((await parts())[1], low + 100, '重开以后');
+    // 窗口变矮按比例，变回来还是原样。
+    const share = (await parts())[1] / all;
+    await page.setViewportSize({ width: 1440, height: 640 }); const small = await parts(); near(small[1], (small[0] + small[1]) * share, '变矮');
+    await page.setViewportSize({ width: 1440, height: 900 }); near((await parts())[1], low + 100, '变回来');
+    // 两头都有最小高度。
+    await drag(2000); assert.equal((await parts())[1], 96); await drag(-2000); assert.equal((await parts())[0], 120);
+    await page.locator('#splitGrip').dblclick(); assert.deepEqual(await parts(), [top, low], '双击恢复');
+    assert.equal(await page.evaluate(async () => (await import('app/js/store.js')).store.prefs.runningShare), null);
+    await page.focus('#splitGrip'); await page.keyboard.press('ArrowUp'); near((await parts())[1], low + 24, '键盘');
+    assert.match(await page.getAttribute('#splitGrip', 'aria-valuetext'), /运行中占 \d+%/);
+    // 左右拖的那条不受影响。
+    const w = await page.evaluate(() => document.querySelector('#side').offsetWidth);
+    await page.focus('#sideGrip'); await page.keyboard.press('ArrowRight'); assert.equal(await page.evaluate(() => document.querySelector('#side').offsetWidth), w + 24);
   });
 
   test('以前的 cc101 会话：亲手展开才找，不被刷新吞掉；找到就列出来，没找到说原因能重试', async ({ page, shot }) => {

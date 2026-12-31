@@ -222,6 +222,8 @@ test('发送、流式更新只动最后一条、停止', async ({ page }) => {
     window.touched = new Set();
     new MutationObserver((list) => list.forEach((m) => { const row = m.target.parentElement?.closest?.('.msg') || m.target.closest?.('.msg'); if (row) window.touched.add(row.dataset.id); })).observe(document.querySelector('#rows'), { subtree: true, childList: true, characterData: true });
   });
+  // 回复要慢到来得及点停止，否则机器忙时会先写完。
+  await page.evaluate(() => { demo.flags.replyStep = 400; });
   await page.fill('#input', '第一行');
   await page.press('#input', 'Shift+Enter');
   await page.type('#input', '第二行');
@@ -726,7 +728,7 @@ test('键盘：每个按钮都有名称，Tab 能走遍各区', async ({ page })
   const areas = new Set();
   for (let i = 0; i < 160; i++) { // 每条消息的操作各占一站
     await page.keyboard.press('Tab');
-    const [area, ring] = await page.evaluate(() => { const a = document.activeElement; const id = a.closest('#tree, #agents, #bar, #rows, .composer, .p-tabs, #pInfo, #pBody')?.matches('*') ? (a.closest('#tree, #agents, #bar, #rows, .composer, .p-tabs, #pInfo, #pBody').id || a.closest('.composer, .p-tabs').className) : ''; return [id, getComputedStyle(a).outlineStyle !== 'none' || a.matches('input, textarea') || (a.matches('.grip') && getComputedStyle(a, '::after').width === '2px') || a.closest('iframe') !== null || a === document.body]; });
+    const [area, ring] = await page.evaluate(() => { const a = document.activeElement; const id = a.closest('#tree, #agents, #bar, #rows, .composer, .p-tabs, #pInfo, #pBody')?.matches('*') ? (a.closest('#tree, #agents, #bar, #rows, .composer, .p-tabs, #pInfo, #pBody').id || a.closest('.composer, .p-tabs').className) : ''; return [id, getComputedStyle(a).outlineStyle !== 'none' || a.matches('input, textarea') || (a.matches('.grip') && getComputedStyle(a, '::after').width === '2px') || (a.matches('.split-grip') && getComputedStyle(a, '::after').height === '2px' && a.matches(':focus-visible')) || a.closest('iframe') !== null || a === document.body]; });
     if (area) areas.add(area);
     assert.ok(ring, '焦点看不见');
     if (areas.has('pBody')) break;

@@ -69,6 +69,15 @@ globalThis.measureFps = async function measureFps(pick) {
       pointer(document.documentElement, 'pointercancel', 0, 0);
       return out;
     },
+    横线拖动: async () => {
+      crowd(); await pause(300);
+      const grip = $('#splitGrip'), y = box(grip).y;
+      grip.setPointerCapture = () => {};
+      pointer(grip, 'pointerdown', 100, y);
+      const out = await run(160, (i) => pointer(grip, 'pointermove', 100, y + (Math.abs(80 - i) - 80) * 3));
+      grip.dispatchEvent(new PointerEvent('lostpointercapture'));
+      return out;
+    },
     面板拖宽: async () => {
       await session('g1', '文档写好了');
       await until(() => $('#log .flink'));

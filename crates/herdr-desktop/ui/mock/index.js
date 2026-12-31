@@ -63,11 +63,16 @@ function longLog(n) {
     : { id: `long-${i}`, role: 'assistant', state: 'done', blocks: [...(i % 10 === 1 ? [{ id: 't', type: 'tools', calls: [{ kind: 'run', target: `python sort.py --batch ${(i + 1) / 2}`, note: '3 秒', output: '42 files', state: 'done' }] }] : []), { id: 'x', type: 'text', md: bodies[(i >> 1) % 4] }] }));
 }
 
+// 左栏的高度和收起，演示页刷新后也留着，和应用重开一样；别的照旧从头来。
+const SIDE = 'muyun-demo-side';
+function keptSide() { try { return JSON.parse(localStorage.getItem(SIDE)) || {}; } catch { return {}; } }
+function keepSide({ runningShare, foldedRunning }) { try { localStorage.setItem(SIDE, JSON.stringify({ runningShare, foldedRunning })); } catch { /* 存不了就算了 */ } }
+
 export async function createHost(emit) {
   const flags = { hang: false, failRead: new Set(), failHistory: new Set(), failResume: false };
   const records = new Map();
   const point = (m) => ({ ...m, point: `pt-${m.id}` }); // 来源里的位置：能从这里编辑、重新生成或分叉
-  let prefs = { openProjects: ['seat'], lastSession: 's1' };
+  let prefs = { openProjects: ['seat'], lastSession: 's1', ...keptSide() };
   const kept = new Map(Object.entries(globalThis.demoDrafts || {})); // 上次运行留下的草稿
   const draftId = ({ sessionId, projectId }) => sessionId || `new:${projectId}`;
   let shown = null;
@@ -196,7 +201,7 @@ export async function createHost(emit) {
     'app.init': async () => ({ version: '演示', sources: clone(SOURCES), ...side.tree(), agents: agents(), prefs: clone(prefs), window: { fullscreen: false, ...globalThis.demoWindow }, capabilities: { submit: true, drafts: true, messageImage: true, messageOutput: true, create: true, attachments: true, attachmentLimits: { types: ['image/png', 'image/jpeg', 'image/webp'], maxFiles: 8, maxBytes: 20 * 1048576, maxTotalBytes: 80 * 1048576 }, completeFiles: true, newControls: true, controlsRefresh: true, ...side.capabilities, ...review.capabilities, ...globalThis.demoCapabilities } }),
     'app.openUrl': async ({ url }) => { log.push(['openUrl', url]); note(`默认浏览器会打开：${url}`); return {}; },
     'clipboard.write': async ({ text }) => { log.push(['copy', text]); navigator.clipboard?.writeText(text).catch(() => {}); return {}; },
-    'prefs.set': async ({ patch: p }) => { prefs = { ...prefs, ...p }; return {}; },
+    'prefs.set': async ({ patch: p }) => { prefs = { ...prefs, ...p }; keepSide(prefs); return {}; },
     'draft.get': async (at) => { await wait(flags.draftLag || 5); const draft = kept.get(draftId(at)); return draft ? { draft: clone(draft) } : {}; },
     'draft.set': async ({ text, files, unsure, ...at }) => { log.push(['draft', draftId(at), text]); if (text) kept.set(draftId(at), { text, ...(files ? { files } : {}), ...(unsure ? { unsure } : {}) }); else kept.delete(draftId(at)); return {}; },
     'app.closeReady': async () => { log.push(['closeReady']); return {}; },

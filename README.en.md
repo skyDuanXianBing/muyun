@@ -28,10 +28,10 @@ Muyun puts them in one window. It lists sessions by project, shows the state of 
 
 ### See who is working and who is waiting
 
-<img src="docs/muyun/images/sidebar.webp" width="230" align="right" alt="Sidebar with project groups on top and running sessions below, one folder collapsed to a single line">
+<img src="docs/muyun/images/sidebar.webp" width="230" align="right" alt="Sidebar with project groups on top and running sessions below, one folder collapsed to a single row">
 
 - **Color groups**: group projects, drag to reorder, rename and collapse.
-- **Running sessions have their own list**: sorted by folder, in a fixed order. A folder with several sessions collapses to one line that shows the most urgent state.
+- **Running sessions have their own list**: sorted by folder, in a fixed order. A folder with several sessions collapses to a single row that shows the most urgent state. Drag the line above this list to change its height.
 - **Past sessions stay available**: they are listed by project. Open one to read it, and send a message to resume it.
 - **Archiving and removing only change what Muyun shows.** The agent's own session records are not deleted.
 
@@ -98,8 +98,8 @@ Get the file for your Mac from the [releases page](https://github.com/skyDuanXia
 
 | About This Mac says | Download |
 |---|---|
-| Chip: Apple M1, M2, M3… | `Muyun-1.0.0-macos-arm64.zip` |
-| Processor: Intel | `Muyun-1.0.0-macos-x86_64.zip` |
+| Chip: Apple M1, M2, M3… | `Muyun-1.0.1-macos-arm64.zip` |
+| Processor: Intel | `Muyun-1.0.1-macos-x86_64.zip` |
 
 The Intel build has not been tried on a real Intel Mac. Please tell us if something goes wrong.
 
